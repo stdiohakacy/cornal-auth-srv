@@ -20,6 +20,8 @@ export const RATE_LIMITS = {
   refresh: { ip: { limit: 60, ttl: MINUTE_MS } },
   meSessions: { ip: { limit: 120, ttl: MINUTE_MS } },
   changePassword: { ip: { limit: 10, ttl: HOUR_MS } },
+  mfaEnroll: { ip: { limit: 10, ttl: HOUR_MS } },
+  mfaConfirm: { ip: { limit: 20, ttl: minutes(15) } },
   login: {
     ip: { limit: 20, ttl: MINUTE_MS },
     email: { limit: 10, ttl: minutes(15) },

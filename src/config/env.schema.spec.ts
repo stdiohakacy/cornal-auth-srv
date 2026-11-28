@@ -244,6 +244,56 @@ describe('parseConfig', () => {
     });
   });
 
+  it('MFA_ENCRYPTION_KEYS rejects keys that are not 32 bytes and duplicate kids', () => {
+    const key = Buffer.alloc(32, 1).toString('base64');
+    expect(
+      parseConfig({
+        ...minimalEnv,
+        MFA_ENCRYPTION_KEYS: JSON.stringify([{ kid: 'k1', key }]),
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        MFA_ENCRYPTION_KEYS: [{ kid: 'k1', key }],
+        MFA_ISSUER: 'Cornal',
+      },
+    });
+    for (const bad of [
+      JSON.stringify([{ kid: 'k1', key: Buffer.alloc(16).toString('base64') }]),
+      JSON.stringify([
+        { kid: 'k1', key },
+        { kid: 'k1', key },
+      ]),
+      'not json',
+      '[]',
+    ]) {
+      expect(
+        parseConfig({ ...minimalEnv, MFA_ENCRYPTION_KEYS: bad }),
+      ).toMatchObject({
+        ok: false,
+        error: expect.stringContaining('MFA_ENCRYPTION_KEYS'),
+      });
+    }
+  });
+
+  it('production requires MFA keys', () => {
+    const result = parseConfig({
+      ...minimalEnv,
+      NODE_ENV: 'production',
+      EMAIL_TRANSPORT: 'smtp',
+      SMTP_URL: 'smtp://mail.example.com:587',
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('MFA_ENCRYPTION_KEYS'),
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('MFA_RECOVERY_CODE_KEY'),
+    });
+  });
+
   it('token TTL defaults', () => {
     expect(parseConfig(minimalEnv)).toMatchObject({
       ok: true,
