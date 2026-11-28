@@ -6,6 +6,8 @@ import { AccessControlCoreModule } from './modules/access-control/access-control
 import { AccessControlHttpModule } from './modules/access-control/access-control-http.module.js';
 import { OrganizationApiModule } from './modules/organization/organization-api.module.js';
 import { OrganizationWorkerModule } from './modules/organization/organization-worker.module.js';
+import { RevocationApiModule } from './modules/revocation/revocation-api.module.js';
+import { RevocationWorkerModule } from './modules/revocation/revocation-worker.module.js';
 import { IdentityApiModule } from './modules/identity/identity-api.module.js';
 import { IdentityHttpModule } from './modules/identity/identity-http.module.js';
 import { IdentityWorkerModule } from './modules/identity/identity-worker.module.js';
@@ -37,12 +39,14 @@ function roleModules(role: AppRole) {
         IdentityApiModule,
         OrganizationApiModule,
         AccessControlHttpModule,
+        RevocationApiModule,
       ];
     case 'worker':
       return [
         IdentityWorkerModule,
         SessionWorkerModule,
         OrganizationWorkerModule,
+        RevocationWorkerModule,
       ];
     default:
       return assertNever(role);

@@ -8,6 +8,7 @@ export const API_RESULT = 'cornal:openapi:result';
 /** Security scheme names registered in the document (see src/openapi/app-openapi.ts). */
 export const ACCESS_TOKEN_SCHEME = 'accessToken';
 export const REFRESH_COOKIE_SCHEME = 'refreshCookie';
+export const INTERNAL_TOKEN_SCHEME = 'internalToken';
 
 /**
  * Expected failures of a route (method) or of every route (class), beyond those its guards

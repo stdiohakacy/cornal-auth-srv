@@ -1,5 +1,8 @@
 import type { Permission } from '#src/contracts/permissions.js';
-import type { UnitOfWork } from '#src/shared/application/ports.js';
+import type {
+  RevocationIssuer,
+  UnitOfWork,
+} from '#src/shared/application/ports.js';
 import { InvariantViolation } from '#src/shared/domain/domain-error.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import { ensureCanTouch } from '../domain/authorization-policy.js';
@@ -29,6 +32,7 @@ export class UpdateRoleUseCase {
     private readonly roles: RoleRepository,
     private readonly orgs: OrganizationRepository,
     private readonly uow: UnitOfWork,
+    private readonly revocations: RevocationIssuer,
   ) {}
 
   async execute(input: {
@@ -70,6 +74,12 @@ export class UpdateRoleUseCase {
             );
           org.bumpAuthzEpoch();
           await this.orgs.save(org);
+          await this.revocations.issue({
+            kind: 'org',
+            subjectId: org.id,
+            minVersion: org.snapshot.authzEpoch,
+            reason: 'role_permissions_changed',
+          });
         }
 
         return ok(toRoleView(role));

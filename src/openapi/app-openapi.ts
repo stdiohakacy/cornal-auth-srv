@@ -8,9 +8,14 @@ import {
 } from '../contracts/error-codes.js';
 import { PermissionsGuard } from '../modules/access-control/presentation/permissions.guard.js';
 import { AccessTokenGuard } from '../modules/session/presentation/access-token.guard.js';
+import {
+  INTERNAL_TOKEN_HEADER,
+  InternalTokenGuard,
+} from '../modules/revocation/presentation/internal-token.guard.js';
 import { REFRESH_COOKIE_NAME } from '../modules/session/presentation/refresh-cookie.js';
 import {
   ACCESS_TOKEN_SCHEME,
+  INTERNAL_TOKEN_SCHEME,
   REFRESH_COOKIE_SCHEME,
 } from '../shared/infrastructure/http/openapi/api-docs.js';
 import {
@@ -35,6 +40,13 @@ const GUARDS = new Map<unknown, GuardDoc>([
     { errors: [AccessErrorCode.Forbidden, AccessErrorCode.OrgMismatch] },
   ],
   [AppThrottlerGuard, { errors: [CommonErrorCode.RateLimited] }],
+  [
+    InternalTokenGuard,
+    {
+      security: { [INTERNAL_TOKEN_SCHEME]: [] },
+      errors: [CommonErrorCode.Forbidden],
+    },
+  ],
 ]);
 
 /** The contract of the routes this role serves (each role mounts different controllers). */
@@ -55,6 +67,11 @@ export function createAppOpenApiDocument(
         type: 'apiKey',
         in: 'cookie',
         name: REFRESH_COOKIE_NAME,
+      },
+      [INTERNAL_TOKEN_SCHEME]: {
+        type: 'apiKey',
+        in: 'header',
+        name: INTERNAL_TOKEN_HEADER,
       },
     },
     guards: GUARDS,

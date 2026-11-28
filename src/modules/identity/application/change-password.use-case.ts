@@ -1,4 +1,8 @@
-import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
+import type {
+  Clock,
+  RevocationIssuer,
+  UnitOfWork,
+} from '#src/shared/application/ports.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import type { ServiceBusyError } from '#src/shared/domain/service-busy.error.js';
 import {
@@ -36,6 +40,7 @@ export class ChangePasswordUseCase {
     private readonly attempts: LoginAttemptCounter,
     private readonly uow: UnitOfWork,
     private readonly clock: Clock,
+    private readonly revocations: RevocationIssuer,
   ) {}
 
   async execute(input: {
@@ -73,6 +78,12 @@ export class ChangePasswordUseCase {
 
     await this.uow.run(async () => {
       user.changePassword(passwordHash.value, now);
+      await this.revocations.issue({
+        kind: 'user',
+        subjectId: user.id,
+        minVersion: user.tokenVersion,
+        reason: 'password_change',
+      });
       await this.users.save(user);
       return ok(undefined);
     });

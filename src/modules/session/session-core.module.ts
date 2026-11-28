@@ -1,7 +1,11 @@
 import { Module } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { APP_CONFIG, type AppConfig } from '#src/config/env.schema.js';
-import { CLOCK, UNIT_OF_WORK } from '#src/shared/application/ports.js';
+import {
+  CLOCK,
+  REVOCATION_ISSUER,
+  UNIT_OF_WORK,
+} from '#src/shared/application/ports.js';
 import type { DomainError } from '#src/shared/domain/domain-error.js';
 import {
   from,
@@ -13,6 +17,7 @@ import { VerifyCredentialsUseCase } from '../identity/application/verify-credent
 import { IdentityCoreModule } from '../identity/identity-core.module.js';
 import { ResolveOrgContextUseCase } from '../organization/application/resolve-org-context.use-case.js';
 import { OrganizationCoreModule } from '../organization/organization-core.module.js';
+import { RevocationCoreModule } from '../revocation/revocation-core.module.js';
 import type { SessionTtl } from './application/issued-tokens.js';
 import { LoginUseCase } from './application/login.use-case.js';
 import { ListSessionsUseCase } from './application/list-sessions.use-case.js';
@@ -47,7 +52,7 @@ const SESSION_TTL = Symbol('SESSION_TTL');
  * (VerifyCredentialsUseCase, GetUserAuthStateUseCase), adapted here to session's own ports.
  */
 @Module({
-  imports: [IdentityCoreModule, OrganizationCoreModule],
+  imports: [IdentityCoreModule, OrganizationCoreModule, RevocationCoreModule],
   providers: [
     keyRingProvider,
     provideClass(
@@ -128,23 +133,27 @@ const SESSION_TTL = Symbol('SESSION_TTL');
       UNIT_OF_WORK,
       CLOCK,
       SESSION_TTL,
+      REVOCATION_ISSUER,
     ]),
     provideClass(LogoutUseCase, [
       SESSION_REPOSITORY,
       REFRESH_TOKEN_FACTORY,
       UNIT_OF_WORK,
       CLOCK,
+      REVOCATION_ISSUER,
     ]),
     provideClass(ListSessionsUseCase, [SESSION_REPOSITORY, CLOCK]),
     provideClass(RevokeSessionUseCase, [
       SESSION_REPOSITORY,
       UNIT_OF_WORK,
       CLOCK,
+      REVOCATION_ISSUER,
     ]),
     provideClass(RevokeAllSessionsUseCase, [
       SESSION_REPOSITORY,
       UNIT_OF_WORK,
       CLOCK,
+      REVOCATION_ISSUER,
     ]),
   ],
   exports: [

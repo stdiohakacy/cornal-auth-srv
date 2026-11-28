@@ -1,4 +1,5 @@
 import { SYSTEM_ROLES } from '#src/contracts/permissions.js';
+import { RecordingRevocationIssuer } from '#src/shared/application/revocation.test-support.js';
 import { Membership, type RoleId } from '../domain/membership.js';
 import { Organization } from '../domain/organization.js';
 import { Slug } from '../domain/slug.js';
@@ -56,17 +57,20 @@ function world() {
   const owner = add('u-owner', 'role-owner', SYSTEM_ROLES.owner);
   const admin = add('u-admin', 'role-admin', SYSTEM_ROLES.admin);
   const member = add('u-member', 'role-member', SYSTEM_ROLES.member);
+  const revocations = new RecordingRevocationIssuer();
   const updateMember = new UpdateMemberUseCase(
     reads,
     memberships,
     systemRoles,
     passthroughUow,
+    revocations,
   );
   const removeMember = new RemoveMemberUseCase(
     reads,
     memberships,
     systemRoles,
     passthroughUow,
+    revocations,
   );
   return {
     org,
@@ -78,6 +82,7 @@ function world() {
     member,
     updateMember,
     removeMember,
+    revocations,
   };
 }
 
@@ -195,6 +200,93 @@ describe('member management', () => {
     });
   });
 
+  it("revokes the member's tokens when roles change", async () => {
+    const w = world();
+
+    await w.updateMember.execute({
+      orgId: w.org.id,
+      actorUserId: 'u-owner',
+      membershipId: w.member.id,
+      roleIds: ['role-admin'],
+    });
+
+    expect(w.revocations.issued).toEqual([
+      {
+        kind: 'membership',
+        subjectId: w.member.id,
+        minVersion: w.member.authzVersion,
+        reason: 'member_changed',
+      },
+    ]);
+    expect(w.member.authzVersion).toBe(1);
+  });
+
+  it('revokes on suspend', async () => {
+    const w = world();
+
+    await w.updateMember.execute({
+      orgId: w.org.id,
+      actorUserId: 'u-owner',
+      membershipId: w.member.id,
+      status: 'suspended',
+    });
+
+    expect(w.revocations.issued).toMatchObject([
+      { kind: 'membership', subjectId: w.member.id, minVersion: 1 },
+    ]);
+  });
+
+  it('issues nothing when the change is a no-op or rejected', async () => {
+    const w = world();
+    const base = { orgId: w.org.id, actorUserId: 'u-owner' };
+
+    await w.updateMember.execute({
+      ...base,
+      membershipId: w.member.id,
+      roleIds: ['role-member'],
+      status: 'active',
+    });
+    await w.updateMember.execute({
+      ...base,
+      membershipId: w.owner.id,
+      status: 'suspended',
+    }); // sole owner → LAST_OWNER
+
+    expect(w.revocations.issued).toEqual([]);
+  });
+
+  it('revokes the removed membership outright', async () => {
+    const w = world();
+
+    await w.removeMember.execute({
+      orgId: w.org.id,
+      actorUserId: 'u-owner',
+      membershipId: w.member.id,
+    });
+
+    expect(w.revocations.issued).toEqual([
+      {
+        kind: 'membership',
+        subjectId: w.member.id,
+        minVersion: null,
+        reason: 'member_removed',
+      },
+    ]);
+  });
+
+  it('issues nothing when the last owner cannot be removed', async () => {
+    const w = world();
+
+    expect(
+      await w.removeMember.execute({
+        orgId: w.org.id,
+        actorUserId: 'u-owner',
+        membershipId: w.owner.id,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'ORG.LAST_OWNER' } });
+    expect(w.revocations.issued).toEqual([]);
+  });
+
   it('same roles → nothing saved; remove deletes the membership', async () => {
     const w = world();
     const savesBefore = w.memberships.saves;
@@ -224,7 +316,13 @@ describe('custom roles', () => {
       ...w,
       roles,
       create: new CreateRoleUseCase(w.reads, roles, passthroughUow, fixedClock),
-      update: new UpdateRoleUseCase(w.reads, roles, w.orgs, passthroughUow),
+      update: new UpdateRoleUseCase(
+        w.reads,
+        roles,
+        w.orgs,
+        passthroughUow,
+        w.revocations,
+      ),
       remove: new DeleteRoleUseCase(w.reads, roles, passthroughUow),
     };
   }
@@ -295,6 +393,7 @@ describe('custom roles', () => {
 
     await s.update.execute({ ...base, name: 'Viewer' });
     expect(s.org.snapshot.authzEpoch).toBe(0);
+    expect(s.revocations.issued).toEqual([]);
     const updated = await s.update.execute({
       ...base,
       permissions: ['org:read', 'member:read'],
@@ -304,6 +403,14 @@ describe('custom roles', () => {
       value: { name: 'Viewer', permissions: ['member:read', 'org:read'] },
     });
     expect(s.org.snapshot.authzEpoch).toBe(1);
+    expect(s.revocations.issued).toEqual([
+      {
+        kind: 'org',
+        subjectId: s.org.id,
+        minVersion: 1,
+        reason: 'role_permissions_changed',
+      },
+    ]);
     expect(
       await s.update.execute({ ...base, roleId: 'role-admin', name: 'x' }),
     ).toMatchObject({

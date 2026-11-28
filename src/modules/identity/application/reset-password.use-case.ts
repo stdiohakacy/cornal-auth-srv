@@ -1,4 +1,8 @@
-import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
+import type {
+  Clock,
+  RevocationIssuer,
+  UnitOfWork,
+} from '#src/shared/application/ports.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import type { ServiceBusyError } from '#src/shared/domain/service-busy.error.js';
 import {
@@ -34,6 +38,7 @@ export class ResetPasswordUseCase {
     private readonly breaches: BreachedPasswordChecker,
     private readonly uow: UnitOfWork,
     private readonly clock: Clock,
+    private readonly revocations: RevocationIssuer,
   ) {}
 
   async execute(input: {
@@ -65,6 +70,12 @@ export class ResetPasswordUseCase {
       const user = await this.users.findById(owner.userId);
       if (!user) return err(new InvalidTokenError());
       user.resetPassword(passwordHash.value, now);
+      await this.revocations.issue({
+        kind: 'user',
+        subjectId: user.id,
+        minVersion: user.tokenVersion,
+        reason: 'password_reset',
+      });
       await this.tokens.revokeOpen(user.id, 'password_reset');
       await this.users.save(user);
       return ok(undefined);

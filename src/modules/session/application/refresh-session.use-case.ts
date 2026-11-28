@@ -1,4 +1,8 @@
-import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
+import type {
+  Clock,
+  RevocationIssuer,
+  UnitOfWork,
+} from '#src/shared/application/ports.js';
 import { ConcurrencyConflictError } from '#src/shared/domain/concurrency-conflict.error.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import type { Session, SessionId } from '../domain/session.js';
@@ -22,6 +26,7 @@ import {
   type SessionRepository,
   type UserAuthStateReader,
 } from './ports.js';
+import { issueSessionRevocation } from './revoke-and-save.js';
 
 type Outcome =
   | (SessionGrant & { readonly kind: 'rotated'; readonly secret: string })
@@ -51,6 +56,7 @@ export class RefreshSessionUseCase {
     private readonly uow: UnitOfWork,
     private readonly clock: Clock,
     private readonly ttl: SessionTtl,
+    private readonly revocations: RevocationIssuer,
   ) {}
 
   async execute(input: {
@@ -97,11 +103,17 @@ export class RefreshSessionUseCase {
 
     const state = await this.authState.get(session.userId);
     if (!state?.canAuthenticate) {
-      session.revoke('user_inactive', input.now);
+      if (session.revoke('user_inactive', input.now))
+        await issueSessionRevocation(
+          this.revocations,
+          session,
+          'user_inactive',
+        );
       await this.saveIfChanged(session);
       return { kind: 'invalid' };
     }
 
+    const wasRevoked = session.snapshot.revokedAt !== null;
     const next = this.refreshTokens.newSecret();
     const rotated = session.rotate({
       presentedHash: input.hash,
@@ -112,6 +124,12 @@ export class RefreshSessionUseCase {
       userAgent: input.userAgent,
     });
     if (!rotated.ok) {
+      if (!wasRevoked && session.snapshot.revokedAt !== null)
+        await issueSessionRevocation(
+          this.revocations,
+          session,
+          'reuse_detected',
+        );
       await this.saveIfChanged(session); // persists a reuse revocation
       return {
         kind:

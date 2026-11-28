@@ -62,6 +62,11 @@ export const EnvSchema = z
       .enum(['true', 'false'])
       .default('true')
       .transform((value) => value === 'true'),
+    /**
+     * Shared secret for /internal/* (authz-agent snapshot). Unset ⇒ those routes answer 403.
+     * Defense in depth: the routes must also stay off the public gateway.
+     */
+    INTERNAL_API_TOKEN: z.string().min(32).optional(),
     /** Serves Swagger UI at /docs. Off by default: the auth service should not advertise itself. */
     OPENAPI_ENABLED: z
       .enum(['true', 'false'])

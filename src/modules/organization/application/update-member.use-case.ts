@@ -1,4 +1,7 @@
-import type { UnitOfWork } from '#src/shared/application/ports.js';
+import type {
+  RevocationIssuer,
+  UnitOfWork,
+} from '#src/shared/application/ports.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import { ensureCanTouch } from '../domain/authorization-policy.js';
 import type { Membership, RoleId } from '../domain/membership.js';
@@ -53,6 +56,7 @@ export class UpdateMemberUseCase {
     private readonly memberships: MembershipRepository,
     private readonly systemRoles: SystemRoleLookup,
     private readonly uow: UnitOfWork,
+    private readonly revocations: RevocationIssuer,
   ) {}
 
   async execute(input: {
@@ -96,7 +100,15 @@ export class UpdateMemberUseCase {
         if (!ownersRemain.ok) return ownersRemain;
       }
 
-      if (applyChange(member, change)) await this.memberships.save(member);
+      if (applyChange(member, change)) {
+        await this.memberships.save(member);
+        await this.revocations.issue({
+          kind: 'membership',
+          subjectId: member.id,
+          minVersion: member.authzVersion,
+          reason: 'member_changed',
+        });
+      }
       return ok(undefined);
     });
   }

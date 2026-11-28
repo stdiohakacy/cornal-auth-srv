@@ -91,6 +91,18 @@ describe('parseConfig', () => {
     ).toMatchObject({ ok: true, value: { OUTBOX_RELAY_ENABLED: false } });
   });
 
+  it('INTERNAL_API_TOKEN must be at least 32 characters', () => {
+    expect(
+      parseConfig({ ...minimalEnv, INTERNAL_API_TOKEN: 'x'.repeat(31) }).ok,
+    ).toBe(false);
+    expect(
+      parseConfig({ ...minimalEnv, INTERNAL_API_TOKEN: 'x'.repeat(32) }),
+    ).toMatchObject({
+      ok: true,
+      value: { INTERNAL_API_TOKEN: 'x'.repeat(32) },
+    });
+  });
+
   it('OPENAPI_ENABLED is off unless set to "true"', () => {
     expect(parseConfig(minimalEnv)).toMatchObject({
       ok: true,

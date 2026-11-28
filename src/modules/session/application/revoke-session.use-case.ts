@@ -1,8 +1,13 @@
-import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
+import type {
+  Clock,
+  RevocationIssuer,
+  UnitOfWork,
+} from '#src/shared/application/ports.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import type { SessionId } from '../domain/session.js';
 import { SessionNotFoundError } from '../domain/session.errors.js';
 import type { SessionRepository } from './ports.js';
+import { revokeAndSave } from './revoke-and-save.js';
 
 /** "Sign out this device". Only the owner's active sessions; anything else is SessionNotFound. */
 export class RevokeSessionUseCase {
@@ -10,6 +15,7 @@ export class RevokeSessionUseCase {
     private readonly sessions: SessionRepository,
     private readonly uow: UnitOfWork,
     private readonly clock: Clock,
+    private readonly revocations: RevocationIssuer,
   ) {}
 
   async execute(input: {
@@ -26,8 +32,10 @@ export class RevokeSessionUseCase {
       ) {
         return err(new SessionNotFoundError());
       }
-      session.revoke('logout', now);
-      await this.sessions.save(session);
+      await revokeAndSave(session, 'logout', now, {
+        sessions: this.sessions,
+        revocations: this.revocations,
+      });
       return ok(undefined);
     });
   }

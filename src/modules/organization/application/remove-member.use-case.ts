@@ -1,4 +1,7 @@
-import type { UnitOfWork } from '#src/shared/application/ports.js';
+import type {
+  RevocationIssuer,
+  UnitOfWork,
+} from '#src/shared/application/ports.js';
 import { ok, type Result } from '#src/shared/domain/result.js';
 import { ensureCanTouch } from '../domain/authorization-policy.js';
 import type {
@@ -28,6 +31,7 @@ export class RemoveMemberUseCase {
     private readonly memberships: MembershipRepository,
     private readonly systemRoles: SystemRoleLookup,
     private readonly uow: UnitOfWork,
+    private readonly revocations: RevocationIssuer,
   ) {}
 
   async execute(input: {
@@ -66,6 +70,12 @@ export class RemoveMemberUseCase {
         if (!ownersRemain.ok) return ownersRemain;
       }
 
+      await this.revocations.issue({
+        kind: 'membership',
+        subjectId: member.id,
+        minVersion: null,
+        reason: 'member_removed',
+      });
       await this.memberships.delete(member);
       return ok(undefined);
     });

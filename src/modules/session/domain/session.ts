@@ -188,8 +188,9 @@ export class Session extends AggregateRoot<
     return err(new SessionInvalidError());
   }
 
-  revoke(reason: RevokeReason, now: Date): void {
-    if (this.props.revokedAt !== null) return;
+  /** True when this call revoked the session; false if it was already revoked. */
+  revoke(reason: RevokeReason, now: Date): boolean {
+    if (this.props.revokedAt !== null) return false;
     this.props.revokedAt = now;
     this.props.revokeReason = reason;
     this.raise(
@@ -201,5 +202,6 @@ export class Session extends AggregateRoot<
         occurredAt: now,
       }),
     );
+    return true;
   }
 }
