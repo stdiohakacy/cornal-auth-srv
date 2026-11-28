@@ -235,11 +235,13 @@ Ref: SD§2, SD§3.2, SD§3.4
 - A user in 2 orgs can switch org and receives the correct `pbits`.
 - Deleting a role that is still assigned → 409.
 
-## Phase 6 — Revocation pipeline
+## Phase 6 — Revocation pipeline ✅
 
 Ref: SD§1.2, SD§4.2
 
 > 6a done — plan `2026-11-28-phase-6a-revocation-pipeline.md`. The port is `REVOCATION_ISSUER` (shared kernel). Lockout never revokes (an attacker must not sign the user out); admin lock gets a trigger when that use case exists. Suspend revokes only the membership. RevocationMap in the guard, cleanup cron and lag metric → 6b.
+>
+> 6b done — plan `2026-11-28-phase-6b-revocation-enforcement.md`. `src/sdk/revocation-map.ts` (keeps the later expiry on replace). `RevocationFeed` (login/api): PG snapshot at start, `XREAD BLOCK 1s` on its own connection, PG snapshot every 2s while Redis is down. A stale token gets 401 `token_stale`; after a suspend, refresh succeeds without the org and org routes answer 403.
 
 - [x] `revocation/` module: an `IssueRevocation` port, called inside `uow.run()` by the use cases. It writes `revocation_events` and an outbox message `revocation.issued`.
 - [x] Wire all triggers (SD§4.2 table):
@@ -249,14 +251,14 @@ Ref: SD§1.2, SD§4.2
   - Custom role permission changes → `org`.
 - [x] Consumer `revocation-fanout` (worker): `XADD revocations MAXLEN ~ 100000` + `PUBLISH revocations`.
 - [x] `GET /internal/revocations?snapshot=1`: reads `revocation_events WHERE expires_at > now()` from PG. Internal network or mTLS only, plus the `x-internal-token` shared secret (`INTERNAL_API_TOKEN`).
-- [ ] Copy `RevocationMap` (SD§1.2, verified) into `src/sdk/` or a shared module. Use it inside auth-srv's `AccessTokenGuard`, which subscribes to the same feed.
-- [ ] Cron job (`@nestjs/schedule` + `@nestjs/locks` on Redis) that cleans up expired `revocation_events`.
-- [ ] Metric: `revocation_lag_ms`, measured from commit to apply.
+- [x] Copy `RevocationMap` (SD§1.2, verified) into `src/sdk/` or a shared module. Use it inside auth-srv's `AccessTokenGuard`, which subscribes to the same feed (reads the stream with `XREAD BLOCK`).
+- [x] Cron job (`@nestjs/schedule`) that cleans up expired `revocation_events` (no lock: idempotent; `@nestjs/locks` 0.0.6 has no Redis store, deferred to P10).
+- [x] Metric: `revocation_lag_ms`, measured from commit to apply (log-based + `RevocationFeed.lastLagMs`; exporter in P11).
 
 **Done when:**
-- An integration test shows: suspend member → old token rejected by the guard within 1s → refresh returns 403.
-- Review Focus #4 has tests.
-- Killing the worker right after commit still delivers within 1s (via another relay).
+- ✅ An integration test shows: suspend member → old token rejected by the guard within 1s → refresh returns 403 (`revocation-enforcement.e2e-spec.ts`).
+- ✅ Review Focus #4 has tests (`src/sdk/revocation-map.spec.ts`).
+- ✅ Killing the worker right after commit still delivers within 1s (via another relay) (`revocation-relay-failover.int-spec.ts`).
 
 ## Phase 7 — authz-agent, Envoy & SDK
 
