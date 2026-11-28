@@ -27,7 +27,7 @@ describe('MailerEmailSender over SMTP (integration)', () => {
   it('delivers verify-email over SMTP to Mailpit with subject and link', async () => {
     const to = `smtp-${Date.now()}@test.local`;
     const link =
-      'http://localhost:3000/verify-email?token=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG';
+      'http://localhost:3001/verify-email?token=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG';
 
     await moduleRef
       .get<EmailSender>(EMAIL_SENDER)

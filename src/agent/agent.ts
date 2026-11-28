@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { chmodSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { JSONWebKeySet } from 'jose';
@@ -47,7 +47,12 @@ const close = (server: Server): Promise<void> =>
  */
 export async function startAgent(
   config: AgentConfig,
-  overrides: { readonly nowMs?: () => number; readonly stream?: string } = {},
+  overrides: {
+    readonly nowMs?: () => number;
+    readonly stream?: string;
+    /** false in cluster workers: the primary owns the socket file and removed any leftover. */
+    readonly unlinkSocket?: boolean;
+  } = {},
 ): Promise<RunningAgent> {
   const nowMs = overrides.nowMs ?? Date.now;
   const logger = pino({ name: 'authz-agent', level: config.LOG_LEVEL });
@@ -145,8 +150,11 @@ export async function startAgent(
 
   const socketPath = config.AGENT_SOCKET_PATH;
   try {
-    if (socketPath !== undefined) rmSync(socketPath, { force: true }); // leftover from a crash
+    if (socketPath !== undefined && overrides.unlinkSocket !== false)
+      rmSync(socketPath, { force: true }); // leftover from a crash
     await listen(authz, socketPath ?? config.AGENT_PORT);
+    // Envoy runs as another uid; the volume shared only with Envoy is the access boundary.
+    if (socketPath !== undefined) chmodSync(socketPath, 0o666);
     await listen(admin, config.AGENT_ADMIN_PORT);
   } catch (error) {
     await stop(); // release the feed, Redis and any listener already bound

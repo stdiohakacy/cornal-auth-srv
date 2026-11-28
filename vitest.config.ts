@@ -33,6 +33,18 @@ export default defineConfig({
           fileParallelism: false,
         },
       },
+      {
+        extends: true,
+        test: {
+          // needs `docker compose --profile gateway up -d --build --wait`
+          name: 'gateway',
+          include: ['test/gateway/**/*.gw-spec.ts'],
+          globalSetup: ['test/integration/support/global-setup.ts'],
+          fileParallelism: false,
+          testTimeout: 30_000,
+          hookTimeout: 60_000,
+        },
+      },
     ],
   },
 });

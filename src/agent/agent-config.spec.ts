@@ -1,7 +1,8 @@
+import { availableParallelism } from 'node:os';
 import { parseAgentConfig } from './agent-config.js';
 
 const minimal = {
-  AUTH_API_URL: 'http://auth-api:3001',
+  AUTH_API_URL: 'http://auth-api:3000',
   REDIS_URL: 'redis://redis:6379',
   INTERNAL_API_TOKEN: 'x'.repeat(32),
 };
@@ -18,7 +19,7 @@ describe('parseAgentConfig', () => {
       value: expect.objectContaining({
         AGENT_PORT: 9191,
         AGENT_ADMIN_PORT: 9901,
-        JWT_ISSUER: 'http://localhost:3001',
+        JWT_ISSUER: 'http://localhost:3000',
         JWT_AUDIENCE: 'cornal-platform',
         AGENT_FAIL_CLOSED_PREFIXES: ['/admin', '/finance'],
         AGENT_FEED_STALE_AFTER_MS: 30_000,
@@ -43,5 +44,17 @@ describe('parseAgentConfig', () => {
 
     expect(parseAgentConfig(noApi).ok).toBe(false);
     expect(parseAgentConfig(noRedis).ok).toBe(false);
+  });
+
+  it('AGENT_WORKERS defaults to the available CPUs and rejects 0', () => {
+    expect(parseAgentConfig(minimal)).toMatchObject({
+      ok: true,
+      value: { AGENT_WORKERS: availableParallelism() },
+    });
+    expect(parseAgentConfig({ ...minimal, AGENT_WORKERS: '2' })).toMatchObject({
+      ok: true,
+      value: { AGENT_WORKERS: 2 },
+    });
+    expect(parseAgentConfig({ ...minimal, AGENT_WORKERS: '0' }).ok).toBe(false);
   });
 });

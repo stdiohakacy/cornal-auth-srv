@@ -15,6 +15,9 @@ export type FeedLogger = {
 
 type FeedSource = 'stream' | 'snapshot';
 
+/** How late an XREAD BLOCK reply may be before the connection counts as dead. */
+const STREAM_REPLY_MARGIN_MS = 500;
+
 export type FeedPolling = {
   readonly blockMs: number;
   readonly fallbackPollMs: number;
@@ -74,6 +77,7 @@ export class RevocationFeed {
   #cursor: string | undefined;
   #loop: Promise<void> | undefined;
   #lastPruneMs = 0;
+  #resyncNow = false;
   /** Sources currently failing; one warning per outage of each, not one per retry. */
   readonly #outages = new Set<FeedSource>();
   #lastLagMs: number | undefined;
@@ -117,7 +121,12 @@ export class RevocationFeed {
   /** Never rejects: a failed first sync is logged and retried by the loop. */
   async start(): Promise<void> {
     // XREAD BLOCK holds its connection: give it one of its own.
-    this.#blocking = this.#redis.duplicate({ lazyConnect: true });
+    // commandTimeout: a peer that vanishes without FIN/RST (network partition, removed container)
+    // would otherwise leave XREAD waiting forever, and the snapshot fallback would never start.
+    this.#blocking = this.#redis.duplicate({
+      lazyConnect: true,
+      commandTimeout: this.#poll.blockMs + STREAM_REPLY_MARGIN_MS,
+    });
     // failures surface through the commands (and #warnOutage); don't log every reconnect
     this.#blocking.on('error', () => undefined);
     await this.#blocking.connect().catch(() => undefined);
@@ -143,11 +152,14 @@ export class RevocationFeed {
     while (!this.#stopped) {
       try {
         if (this.#cursor === undefined) {
-          await this.#pause();
+          // right after the stream fails, load the snapshot at once; then every fallbackPollMs
+          if (this.#resyncNow) this.#resyncNow = false;
+          else await this.#pause();
           await this.#resync();
         } else {
           await this.#readStream(this.#cursor).catch((error: unknown) => {
             this.#warnOutage('stream', error);
+            this.#resyncNow = true;
             throw error;
           });
         }
@@ -182,7 +194,10 @@ export class RevocationFeed {
   /** Id to read after; '0-0' for an empty stream; undefined while Redis is unreachable. */
   async #lastStreamId(): Promise<string | undefined> {
     try {
-      const [last] = await this.#redis.xrevrange(
+      const blocking = this.#blocking;
+      if (blocking === undefined) throw new Error('Feed not started');
+      // the timed-out connection: a dead peer must not stall the resync either
+      const [last] = await blocking.xrevrange(
         this.#stream,
         '+',
         '-',

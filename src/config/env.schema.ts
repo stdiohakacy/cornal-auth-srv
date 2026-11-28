@@ -44,7 +44,7 @@ export const EnvSchema = z
       .enum(['development', 'test', 'production'])
       .default('development'),
     APP_ROLE: z.enum(['login', 'api', 'worker']).default('api'),
-    PORT: z.coerce.number().int().min(1).max(65_535).default(3001),
+    PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
@@ -77,15 +77,15 @@ export const EnvSchema = z
     /** Base URL of the frontend page that receives `?token=` from the verification email. */
     EMAIL_VERIFICATION_URL: z
       .url()
-      .default('http://localhost:3000/verify-email'),
+      .default('http://localhost:3001/verify-email'),
     /** Frontend login page, linked from the "account already exists" email. */
-    APP_LOGIN_URL: z.url().default('http://localhost:3000/login'),
+    APP_LOGIN_URL: z.url().default('http://localhost:3001/login'),
     /** Frontend page that receives `?token=` from the password-reset email. */
-    PASSWORD_RESET_URL: z.url().default('http://localhost:3000/reset-password'),
+    PASSWORD_RESET_URL: z.url().default('http://localhost:3001/reset-password'),
     /** Frontend page that receives `?token=` from an organization invitation email. */
     ORG_INVITATION_URL: z
       .url()
-      .default('http://localhost:3000/accept-invitation'),
+      .default('http://localhost:3001/accept-invitation'),
     /** `log` prints emails (with their secret links) to the log: development only. */
     EMAIL_TRANSPORT: z.enum(['log', 'smtp']).default('log'),
     /** e.g. smtps://user:pass@smtp.provider.com:465 or smtp://localhost:1025 (Mailpit). */
@@ -104,7 +104,7 @@ export const EnvSchema = z
       .transform((value) => value === 'true'),
     /** ES256 (P-256) PKCS#8 keys. Optional outside production: an ephemeral key is generated. */
     JWT_SIGNING_KEYS: SigningKeysSchema.optional(),
-    JWT_ISSUER: z.url().default('http://localhost:3001'),
+    JWT_ISSUER: z.url().default('http://localhost:3000'),
     JWT_AUDIENCE: z.string().min(1).default('cornal-platform'),
     ACCESS_TOKEN_TTL_SECONDS: z.coerce
       .number()

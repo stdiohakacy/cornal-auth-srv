@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import { z } from 'zod';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 
@@ -14,7 +15,7 @@ const AgentEnvSchema = z.object({
   AUTH_API_URL: z.url(),
   INTERNAL_API_TOKEN: z.string().min(32),
   REDIS_URL: z.url(),
-  JWT_ISSUER: z.url().default('http://localhost:3001'),
+  JWT_ISSUER: z.url().default('http://localhost:3000'),
   JWT_AUDIENCE: z.string().min(1).default('cornal-platform'),
   /** Paths answered 503 while the revocation feed is stale; others fail open with an alert. */
   AGENT_FAIL_CLOSED_PREFIXES: z
@@ -26,6 +27,13 @@ const AgentEnvSchema = z.object({
         .map((prefix) => prefix.trim().replace(/\/+$/, ''))
         .filter((prefix) => prefix !== ''),
     ),
+  /** Processes sharing the authz socket (node:cluster); one JS thread saturates near ~7k RPS. */
+  AGENT_WORKERS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(64)
+    .default(() => availableParallelism()),
   AGENT_FEED_STALE_AFTER_MS: z.coerce.number().int().min(1).default(30_000),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
 });

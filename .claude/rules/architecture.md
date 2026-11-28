@@ -51,6 +51,7 @@ Sources: `../CORNAL_AUTH_ARCHITECTURE_PLAYBOOK.md`, `../CORNAL_AUTH_SYSTEM_DESIG
 - Every org-scoped route checks token `org` === route `:orgId`.
 - AccessTokenGuard also checks `RevocationMap` (src/sdk, fed by `RevocationFeed`); a stale token gets 401 `token_stale`.
 - authz-agent (`src/agent/`): plain `node:http`; reads `process.env` only in `agent-config.ts`; reuses `src/sdk` and the framework-free `RevocationFeed`. Nothing it imports may pull in `@nestjs/*`, typeorm or pg (`agent-imports.spec.ts`). Probes on the admin port only.
+- Gateway (`deploy/envoy/envoy.yaml`): Envoy strips client `x-cornal-*` on every route; `/internal/*` is never routed from the edge. A new public route must be added there with ext_authz explicitly disabled; everything else goes through ext_authz.
 
 ## Dependencies
 - Node built-ins first (crypto, AsyncLocalStorage, process.loadEnvFile), then first-party @nestjs/*, then others.
