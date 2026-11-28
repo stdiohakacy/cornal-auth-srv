@@ -1,3 +1,4 @@
+import { RecordingRevocationIssuer } from '#src/shared/application/revocation.test-support.js';
 import { err } from '#src/shared/domain/result.js';
 import { ServiceBusyError } from '#src/shared/domain/service-busy.error.js';
 import {
@@ -18,6 +19,7 @@ async function setup() {
   const users = new InMemoryUserRepository();
   const tokens = new InMemoryOneTimeTokens();
   const { hasher, hash } = fakeHasher();
+  const revocations = new RecordingRevocationIssuer();
   const breached = fakeBreachChecker();
   const useCase = new ResetPasswordUseCase(
     users,
@@ -27,6 +29,7 @@ async function setup() {
     breached.checker,
     passthroughUow,
     fixedClock,
+    revocations,
   );
   const user = users.seed('a@b.co');
   const expiresAt = new Date(NOW.getTime() + 60_000);
@@ -42,7 +45,7 @@ async function setup() {
     tokenHash: 'hash:other',
     expiresAt,
   });
-  return { users, tokens, hash, breached, useCase, user };
+  return { users, tokens, hash, breached, useCase, user, revocations };
 }
 
 describe('ResetPasswordUseCase', () => {
@@ -56,6 +59,31 @@ describe('ResetPasswordUseCase', () => {
     expect(saved?.passwordHash).toBe(`hashed:${NEW_PASSWORD}`);
     expect(saved?.tokenVersion).toBe(1);
     expect(tokens.open(user.id)).toEqual([]);
+  });
+
+  it('revokes every token issued before the reset', async () => {
+    const { useCase, user, revocations } = await setup();
+
+    await useCase.execute({ token: 'good', password: NEW_PASSWORD });
+
+    expect(revocations.issued).toEqual([
+      {
+        kind: 'user',
+        subjectId: user.id,
+        minVersion: 1,
+        reason: 'password_reset',
+      },
+    ]);
+  });
+
+  it('issues no revocation when the reset is rejected', async () => {
+    const { breached, useCase, revocations } = await setup();
+    breached.isBreached.mockResolvedValueOnce(true);
+
+    await useCase.execute({ token: 'good', password: NEW_PASSWORD });
+    await useCase.execute({ token: 'forged', password: NEW_PASSWORD });
+
+    expect(revocations.issued).toEqual([]);
   });
 
   it('unknown token → InvalidToken and hasher not called', async () => {

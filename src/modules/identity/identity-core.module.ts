@@ -3,7 +3,11 @@ import { Module, type OnModuleInit } from '@nestjs/common';
 import { Mailer } from '@nestjs/mail';
 import { DataSource } from 'typeorm';
 import { APP_CONFIG, type AppConfig } from '#src/config/env.schema.js';
-import { CLOCK, UNIT_OF_WORK } from '#src/shared/application/ports.js';
+import {
+  CLOCK,
+  REVOCATION_ISSUER,
+  UNIT_OF_WORK,
+} from '#src/shared/application/ports.js';
 import {
   fixed,
   from,
@@ -24,6 +28,7 @@ import {
   USER_REPOSITORY,
 } from './application/ports.js';
 import { NotifyRegistrationAttemptUseCase } from './application/notify-registration-attempt.use-case.js';
+import { RevocationCoreModule } from '../revocation/revocation-core.module.js';
 import { ChangePasswordUseCase } from './application/change-password.use-case.js';
 import { GetUserAuthStateUseCase } from './application/get-user-auth-state.use-case.js';
 import { GetUserEmailsUseCase } from './application/get-user-emails.use-case.js';
@@ -59,6 +64,7 @@ import { TypeOrmUserRepository } from './infrastructure/typeorm-user.repository.
  * useFactory from Symbol-token ports. Exported use cases are the module's public API.
  */
 @Module({
+  imports: [RevocationCoreModule],
   providers: [
     provideClass(
       TypeOrmUserRepository,
@@ -167,6 +173,7 @@ import { TypeOrmUserRepository } from './infrastructure/typeorm-user.repository.
       LOGIN_ATTEMPT_COUNTER,
       UNIT_OF_WORK,
       CLOCK,
+      REVOCATION_ISSUER,
     ]),
     provideClass(RequestPasswordResetUseCase, [
       USER_REPOSITORY,
@@ -190,6 +197,7 @@ import { TypeOrmUserRepository } from './infrastructure/typeorm-user.repository.
       BREACHED_PASSWORD_CHECKER,
       UNIT_OF_WORK,
       CLOCK,
+      REVOCATION_ISSUER,
     ]),
     provideClass(NotifyPasswordChangedUseCase, [
       USER_REPOSITORY,

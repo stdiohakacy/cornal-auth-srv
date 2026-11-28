@@ -1,6 +1,11 @@
-import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
+import type {
+  Clock,
+  RevocationIssuer,
+  UnitOfWork,
+} from '#src/shared/application/ports.js';
 import { ok, type Result } from '#src/shared/domain/result.js';
 import type { RefreshTokenFactory, SessionRepository } from './ports.js';
+import { revokeAndSave } from './revoke-and-save.js';
 
 /** Idempotent: unknown, expired or forged tokens still answer ok (and change nothing). */
 export class LogoutUseCase {
@@ -9,6 +14,7 @@ export class LogoutUseCase {
     private readonly refreshTokens: RefreshTokenFactory,
     private readonly uow: UnitOfWork,
     private readonly clock: Clock,
+    private readonly revocations: RevocationIssuer,
   ) {}
 
   async execute(input: { refreshToken: string }): Promise<Result<void, never>> {
@@ -17,8 +23,10 @@ export class LogoutUseCase {
     return this.uow.run(async () => {
       const session = await this.sessions.findById(parsed.sessionId);
       if (session?.holdsRefreshHash(parsed.hash)) {
-        session.revoke('logout', this.clock.now());
-        await this.sessions.save(session);
+        await revokeAndSave(session, 'logout', this.clock.now(), {
+          sessions: this.sessions,
+          revocations: this.revocations,
+        });
       }
       return ok(undefined);
     });

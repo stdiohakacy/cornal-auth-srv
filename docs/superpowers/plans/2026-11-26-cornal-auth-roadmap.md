@@ -239,14 +239,16 @@ Ref: SD§2, SD§3.2, SD§3.4
 
 Ref: SD§1.2, SD§4.2
 
-- [ ] `revocation/` module: an `IssueRevocation` port, called inside `uow.run()` by the use cases. It writes `revocation_events` and an outbox message `revocation.issued`.
-- [ ] Wire all triggers (SD§4.2 table):
+> 6a done — plan `2026-11-28-phase-6a-revocation-pipeline.md`. The port is `REVOCATION_ISSUER` (shared kernel). Lockout never revokes (an attacker must not sign the user out); admin lock gets a trigger when that use case exists. Suspend revokes only the membership. RevocationMap in the guard, cleanup cron and lag metric → 6b.
+
+- [x] `revocation/` module: an `IssueRevocation` port, called inside `uow.run()` by the use cases. It writes `revocation_events` and an outbox message `revocation.issued`.
+- [x] Wire all triggers (SD§4.2 table):
   - Lock user and reset/change password → `user`.
   - Logout and remote revoke → `session`.
   - Role changes and suspend → `membership`.
   - Custom role permission changes → `org`.
-- [ ] Consumer `revocation-fanout` (worker): `XADD revocations MAXLEN ~ 100000` + `PUBLISH revocations`.
-- [ ] `GET /internal/revocations?snapshot=1`: reads `revocation_events WHERE expires_at > now()` from PG. Internal network or mTLS only.
+- [x] Consumer `revocation-fanout` (worker): `XADD revocations MAXLEN ~ 100000` + `PUBLISH revocations`.
+- [x] `GET /internal/revocations?snapshot=1`: reads `revocation_events WHERE expires_at > now()` from PG. Internal network or mTLS only, plus the `x-internal-token` shared secret (`INTERNAL_API_TOKEN`).
 - [ ] Copy `RevocationMap` (SD§1.2, verified) into `src/sdk/` or a shared module. Use it inside auth-srv's `AccessTokenGuard`, which subscribes to the same feed.
 - [ ] Cron job (`@nestjs/schedule` + `@nestjs/locks` on Redis) that cleans up expired `revocation_events`.
 - [ ] Metric: `revocation_lag_ms`, measured from commit to apply.

@@ -1,4 +1,5 @@
 import type { Result } from '../domain/result.js';
+import type { RevocationRequest } from '../domain/revocation.js';
 
 /**
  * Generic repository contract. Module ports extend it with intention-revealing finders.
@@ -28,4 +29,13 @@ export interface UnitOfWork {
 export const CLOCK = Symbol('CLOCK');
 export interface Clock {
   now(): Date;
+}
+
+export const REVOCATION_ISSUER = Symbol('REVOCATION_ISSUER');
+/**
+ * Records a version-based revocation and its `revocation.issued` outbox message. Call it inside
+ * `uow.run()` only, so it commits (or rolls back) with the change that caused it.
+ */
+export interface RevocationIssuer {
+  issue(request: RevocationRequest): Promise<void>;
 }

@@ -1,3 +1,4 @@
+import { RecordingRevocationIssuer } from '#src/shared/application/revocation.test-support.js';
 import { err } from '#src/shared/domain/result.js';
 import { ChangePasswordUseCase } from './change-password.use-case.js';
 import {
@@ -18,6 +19,7 @@ function setup() {
   const counter = new InMemoryAttemptCounter();
   const { hasher, hash, verify } = fakeHasher();
   const breached = fakeBreachChecker();
+  const revocations = new RecordingRevocationIssuer();
   const useCase = new ChangePasswordUseCase(
     users,
     hasher,
@@ -25,10 +27,20 @@ function setup() {
     counter,
     passthroughUow,
     fixedClock,
+    revocations,
   );
   const user = users.seed('a@b.co', `hashed:${CURRENT}`);
   user.pullEvents();
-  return { users, counter, hash, verify, breached, useCase, user };
+  return {
+    users,
+    counter,
+    hash,
+    verify,
+    breached,
+    useCase,
+    user,
+    revocations,
+  };
 }
 
 describe('ChangePasswordUseCase', () => {
@@ -49,6 +61,38 @@ describe('ChangePasswordUseCase', () => {
     expect(user.pendingEvents.map((e) => e.type)).toEqual([
       'identity.user.password_changed',
     ]);
+  });
+
+  it('revokes every token issued before the change', async () => {
+    const { useCase, user, revocations } = setup();
+
+    await useCase.execute({
+      userId: user.id,
+      currentPassword: CURRENT,
+      newPassword: NEXT,
+    });
+
+    expect(revocations.issued).toEqual([
+      {
+        kind: 'user',
+        subjectId: user.id,
+        minVersion: user.tokenVersion,
+        reason: 'password_change',
+      },
+    ]);
+    expect(user.tokenVersion).toBe(1);
+  });
+
+  it('issues no revocation when the current password is wrong', async () => {
+    const { useCase, user, revocations } = setup();
+
+    await useCase.execute({
+      userId: user.id,
+      currentPassword: 'wrong-password-x',
+      newPassword: NEXT,
+    });
+
+    expect(revocations.issued).toEqual([]);
   });
 
   it('wrong current password → InvalidCredentials and counted; 5th locks', async () => {

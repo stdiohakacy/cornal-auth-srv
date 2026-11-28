@@ -134,6 +134,17 @@ describe('Session', () => {
     ]);
   });
 
+  it('revoke reports whether it changed anything', () => {
+    const session = started();
+    session.pullEvents();
+
+    expect(session.revoke('logout', later(MIN))).toBe(true);
+    expect(session.revoke('logout', later(2 * MIN))).toBe(false);
+    expect(session.pullEvents().map((e) => e.type)).toEqual([
+      'session.revoked',
+    ]);
+  });
+
   it('revoke is idempotent', () => {
     const session = started();
     session.pullEvents();

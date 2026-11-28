@@ -1,3 +1,4 @@
+import { RecordingRevocationIssuer } from '#src/shared/application/revocation.test-support.js';
 import { Session } from '../domain/session.js';
 import { LogoutUseCase } from './logout.use-case.js';
 import {
@@ -22,13 +23,15 @@ async function setup() {
     userAgent: null,
   });
   await sessions.save(session);
+  const revocations = new RecordingRevocationIssuer();
   const useCase = new LogoutUseCase(
     sessions,
     sequentialRefreshTokens(),
     passthroughUow,
     clockAt(NOW),
+    revocations,
   );
-  return { session, useCase };
+  return { session, useCase, revocations };
 }
 
 describe('LogoutUseCase', () => {
@@ -39,6 +42,30 @@ describe('LogoutUseCase', () => {
       await useCase.execute({ refreshToken: `${session.id}.current` }),
     ).toEqual({ ok: true, value: undefined });
     expect(session.snapshot.revokeReason).toBe('logout');
+  });
+
+  it('issues an outright session revocation', async () => {
+    const { session, useCase, revocations } = await setup();
+
+    await useCase.execute({ refreshToken: `${session.id}.current` });
+
+    expect(revocations.issued).toEqual([
+      {
+        kind: 'session',
+        subjectId: session.id,
+        minVersion: null,
+        reason: 'logout',
+      },
+    ]);
+  });
+
+  it('does not re-issue for an already revoked session', async () => {
+    const { session, useCase, revocations } = await setup();
+
+    await useCase.execute({ refreshToken: `${session.id}.current` });
+    await useCase.execute({ refreshToken: `${session.id}.current` });
+
+    expect(revocations.issued).toHaveLength(1);
   });
 
   it('a wrong secret for a real session does not revoke it', async () => {

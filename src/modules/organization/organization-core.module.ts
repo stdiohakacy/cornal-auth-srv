@@ -1,6 +1,10 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { CLOCK, UNIT_OF_WORK } from '#src/shared/application/ports.js';
+import {
+  CLOCK,
+  REVOCATION_ISSUER,
+  UNIT_OF_WORK,
+} from '#src/shared/application/ports.js';
 import { provideClass } from '#src/shared/infrastructure/di/provide-class.js';
 import { OutboxTopics } from '#src/shared/infrastructure/persistence/outbox-topics.js';
 import { TransactionContext } from '#src/shared/infrastructure/persistence/transaction-context.js';
@@ -12,6 +16,7 @@ import { ListOrgInvitationsUseCase } from '../identity/application/list-org-invi
 import { RevokeOrgInvitationUseCase } from '../identity/application/revoke-org-invitation.use-case.js';
 import type { UserId } from '../identity/domain/user.js';
 import { IdentityCoreModule } from '../identity/identity-core.module.js';
+import { RevocationCoreModule } from '../revocation/revocation-core.module.js';
 import { AcceptInvitationUseCase } from './application/accept-invitation.use-case.js';
 import { CreateOrganizationUseCase } from './application/create-organization.use-case.js';
 import { CreateRoleUseCase } from './application/create-role.use-case.js';
@@ -47,7 +52,7 @@ import { TypeOrmRoleRepository } from './infrastructure/typeorm-role.repository.
 
 /** Organizations, memberships, custom roles and invitations. Identity only through its façades. */
 @Module({
-  imports: [IdentityCoreModule],
+  imports: [IdentityCoreModule, RevocationCoreModule],
   providers: [
     provideClass(
       TypeOrmOrganizationRepository,
@@ -125,12 +130,14 @@ import { TypeOrmRoleRepository } from './infrastructure/typeorm-role.repository.
       MEMBERSHIP_REPOSITORY,
       SYSTEM_ROLE_LOOKUP,
       UNIT_OF_WORK,
+      REVOCATION_ISSUER,
     ]),
     provideClass(RemoveMemberUseCase, [
       ORGANIZATION_READS,
       MEMBERSHIP_REPOSITORY,
       SYSTEM_ROLE_LOOKUP,
       UNIT_OF_WORK,
+      REVOCATION_ISSUER,
     ]),
     provideClass(ListRolesUseCase, [ORGANIZATION_READS]),
     provideClass(CreateRoleUseCase, [
@@ -144,6 +151,7 @@ import { TypeOrmRoleRepository } from './infrastructure/typeorm-role.repository.
       ROLE_REPOSITORY,
       ORGANIZATION_REPOSITORY,
       UNIT_OF_WORK,
+      REVOCATION_ISSUER,
     ]),
     provideClass(DeleteRoleUseCase, [
       ORGANIZATION_READS,

@@ -1,3 +1,4 @@
+import { RecordingRevocationIssuer } from '#src/shared/application/revocation.test-support.js';
 import { Session } from '../domain/session.js';
 import { ListSessionsUseCase } from './list-sessions.use-case.js';
 import { RevokeAllSessionsUseCase } from './revoke-all-sessions.use-case.js';
@@ -34,15 +35,27 @@ async function setup() {
   old.revoke('logout', minutesAgo(50));
   const stranger = await start('u2', minutesAgo(10));
   const clock = clockAt(NOW);
+  const revocations = new RecordingRevocationIssuer();
   return {
+    revocations,
     sessions,
     laptop,
     phone,
     old,
     stranger,
     list: new ListSessionsUseCase(sessions, clock),
-    revokeOne: new RevokeSessionUseCase(sessions, passthroughUow, clock),
-    revokeAll: new RevokeAllSessionsUseCase(sessions, passthroughUow, clock),
+    revokeOne: new RevokeSessionUseCase(
+      sessions,
+      passthroughUow,
+      clock,
+      revocations,
+    ),
+    revokeAll: new RevokeAllSessionsUseCase(
+      sessions,
+      passthroughUow,
+      clock,
+      revocations,
+    ),
   };
 }
 
@@ -117,6 +130,25 @@ describe('RevokeAllSessionsUseCase', () => {
     expect(phone.snapshot.revokeReason).toBe('logout');
     expect(laptop.snapshot.revokedAt).toBeNull();
     expect(stranger.snapshot.revokedAt).toBeNull();
+  });
+
+  it('issues one revocation per revoked session, skipping the kept one', async () => {
+    const { revokeAll, laptop, phone, revocations } = await setup();
+
+    await revokeAll.execute({
+      userId: 'u1',
+      reason: 'logout',
+      exceptSessionId: laptop.id,
+    });
+
+    expect(revocations.issued).toEqual([
+      {
+        kind: 'session',
+        subjectId: phone.id,
+        minVersion: null,
+        reason: 'logout',
+      },
+    ]);
   });
 
   it('with no exception revokes all', async () => {

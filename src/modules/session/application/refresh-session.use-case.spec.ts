@@ -1,3 +1,4 @@
+import { RecordingRevocationIssuer } from '#src/shared/application/revocation.test-support.js';
 import { Session } from '../domain/session.js';
 import { RefreshSessionUseCase } from './refresh-session.use-case.js';
 import {
@@ -32,6 +33,7 @@ async function setup(at = LATER) {
     userAgent: null,
   });
   await sessions.save(session);
+  const revocations = new RecordingRevocationIssuer();
   const useCase = new RefreshSessionUseCase(
     authState,
     sessions,
@@ -41,6 +43,7 @@ async function setup(at = LATER) {
     passthroughUow,
     clockAt(at),
     TTL,
+    revocations,
   );
   const refresh = (secret: string) =>
     useCase.execute({
@@ -48,7 +51,16 @@ async function setup(at = LATER) {
       ip: '5.6.7.8',
       userAgent: 'ua-2',
     });
-  return { sessions, authState, tokens, orgs, session, useCase, refresh };
+  return {
+    sessions,
+    authState,
+    tokens,
+    orgs,
+    session,
+    useCase,
+    refresh,
+    revocations,
+  };
 }
 
 describe('RefreshSessionUseCase', () => {
@@ -70,7 +82,8 @@ describe('RefreshSessionUseCase', () => {
   });
 
   it('reuse → session revoked and saved, SessionInvalid', async () => {
-    const { sessions, authState, session, refresh } = await setup();
+    const { sessions, authState, session, refresh, revocations } =
+      await setup();
     await refresh('original'); // rotated at LATER: "original" is now prev[0]
     const afterGrace = new RefreshSessionUseCase(
       authState,
@@ -81,6 +94,7 @@ describe('RefreshSessionUseCase', () => {
       passthroughUow,
       clockAt(new Date(LATER.getTime() + 60_000)),
       TTL,
+      revocations,
     );
     const savesBefore = sessions.saves;
 
@@ -96,6 +110,23 @@ describe('RefreshSessionUseCase', () => {
     });
     expect(session.snapshot.revokeReason).toBe('reuse_detected');
     expect(sessions.saves).toBe(savesBefore + 1);
+    expect(revocations.issued).toEqual([
+      {
+        kind: 'session',
+        subjectId: session.id,
+        minVersion: null,
+        reason: 'reuse_detected',
+      },
+    ]);
+  });
+
+  it('issues nothing on a normal rotation or a grace-window conflict', async () => {
+    const { refresh, revocations } = await setup();
+
+    await refresh('original');
+    await refresh('original'); // prev[0] within the grace window → conflict
+
+    expect(revocations.issued).toEqual([]);
   });
 
   it('racing version → RefreshConflict', async () => {
@@ -109,7 +140,7 @@ describe('RefreshSessionUseCase', () => {
   });
 
   it('inactive user → session revoked, SessionInvalid', async () => {
-    const { authState, session, refresh } = await setup();
+    const { authState, session, refresh, revocations } = await setup();
     authState.states.set('u1', { tokenVersion: 2, canAuthenticate: false });
 
     expect(await refresh('original')).toMatchObject({
@@ -117,6 +148,14 @@ describe('RefreshSessionUseCase', () => {
       error: { code: 'SESSION.INVALID' },
     });
     expect(session.snapshot.revokeReason).toBe('user_inactive');
+    expect(revocations.issued).toEqual([
+      {
+        kind: 'session',
+        subjectId: session.id,
+        minVersion: null,
+        reason: 'user_inactive',
+      },
+    ]);
   });
 
   it('garbage or unknown session → SessionInvalid', async () => {
