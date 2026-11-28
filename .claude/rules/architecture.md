@@ -50,6 +50,7 @@ Sources: `../CORNAL_AUTH_ARCHITECTURE_PLAYBOOK.md`, `../CORNAL_AUTH_SYSTEM_DESIG
 - Same error for unknown email and wrong password. Lockout lives in the User aggregate.
 - Every org-scoped route checks token `org` === route `:orgId`.
 - AccessTokenGuard also checks `RevocationMap` (src/sdk, fed by `RevocationFeed`); a stale token gets 401 `token_stale`.
+- authz-agent (`src/agent/`): plain `node:http`; reads `process.env` only in `agent-config.ts`; reuses `src/sdk` and the framework-free `RevocationFeed`. Nothing it imports may pull in `@nestjs/*`, typeorm or pg (`agent-imports.spec.ts`). Probes on the admin port only.
 
 ## Dependencies
 - Node built-ins first (crypto, AsyncLocalStorage, process.loadEnvFile), then first-party @nestjs/*, then others.

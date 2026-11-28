@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { TestingModule } from '@nestjs/testing';
 import type { Redis } from 'ioredis';
 import { DataSource } from 'typeorm';
+import type { RevocationSnapshotReader } from '../../src/modules/revocation/application/ports.js';
 import { RevocationFeed } from '../../src/modules/revocation/infrastructure/revocation-feed.js';
 import { TypeOrmRevocationSnapshotReader } from '../../src/modules/revocation/infrastructure/typeorm-revocation-snapshot.reader.js';
 import {
@@ -13,6 +14,13 @@ import { createPersistenceApp } from './support/persistence-app.js';
 import { createTestRedis } from './support/redis.js';
 
 const clock = { now: () => new Date() };
+/** Captures warnings; the other levels are dropped. */
+const warnings: string[] = [];
+const logger = {
+  log: () => {},
+  warn: (message: string) => void warnings.push(message),
+  debug: () => {},
+};
 const claimsFor = (over: Partial<RevocationClaims>): RevocationClaims => ({
   sub: randomUUIDv7(),
   sid: randomUUIDv7(),
@@ -52,15 +60,21 @@ describe('RevocationFeed (integration)', () => {
        VALUES ($1, $2, $3, 'test', now() + interval '10 minutes')`,
       [kind, subjectId, minVersion],
     );
-  const start = async (client: Redis = redis): Promise<RevocationFeed> => {
-    feed = new RevocationFeed(
+  const start = async (
+    client: Redis = redis,
+    reader: RevocationSnapshotReader = new TypeOrmRevocationSnapshotReader(
+      dataSource,
+    ),
+  ): Promise<RevocationFeed> => {
+    feed = new RevocationFeed({
       map,
-      client,
-      new TypeOrmRevocationSnapshotReader(dataSource),
+      redis: client,
+      reader,
       clock,
       stream,
-    );
-    await feed.onApplicationBootstrap();
+      logger,
+    });
+    await feed.start();
     return feed;
   };
 
@@ -78,10 +92,11 @@ describe('RevocationFeed (integration)', () => {
     await redis.connect();
     stream = `revocations-test-${randomUUIDv7()}`;
     map = new RevocationMap();
+    warnings.length = 0;
   });
 
   afterEach(async () => {
-    await feed?.onApplicationShutdown();
+    await feed?.stop();
     feed = undefined;
     await redis.del(stream);
     redis.disconnect();
@@ -172,7 +187,7 @@ describe('RevocationFeed (integration)', () => {
         3000,
       );
     } finally {
-      await feed?.onApplicationShutdown();
+      await feed?.stop();
       feed = undefined;
       offline.disconnect();
     }
@@ -183,9 +198,74 @@ describe('RevocationFeed (integration)', () => {
     await sleep(100); // let XREAD BLOCK start
 
     const begin = Date.now();
-    await live.onApplicationShutdown();
+    await live.stop();
     feed = undefined;
 
     expect(Date.now() - begin).toBeLessThan(1500);
+  });
+
+  it('start() resolves while the snapshot source and Redis are both down, then syncs when the source returns', async () => {
+    const offline = createTestRedis('redis://127.0.0.1:1/0');
+    const pg = new TypeOrmRevocationSnapshotReader(dataSource);
+    let sourceUp = false;
+    const flaky: RevocationSnapshotReader = {
+      live: async (now) => {
+        if (!sourceUp) throw new Error('auth-api down');
+        return pg.live(now);
+      },
+    };
+    const sub = randomUUIDv7();
+
+    try {
+      const live = await start(offline, flaky);
+      expect(live.staleForMs(Date.now())).toBe(Infinity);
+
+      await insertLive('user', sub, 3);
+      sourceUp = true;
+      await eventually(
+        () => !map.check(claimsFor({ sub, uv: 2 }), Date.now()).ok,
+        3000,
+      );
+      expect(live.staleForMs(Date.now())).toBeLessThan(3000);
+    } finally {
+      await feed?.stop();
+      feed = undefined;
+      offline.disconnect();
+    }
+  });
+
+  it('staleForMs stays small while Redis serves the stream', async () => {
+    const live = await start();
+    await sleep(1500);
+
+    expect(live.staleForMs(Date.now())).toBeLessThan(1500);
+  });
+
+  it('names the snapshot source, not the stream, when only the snapshot fails', async () => {
+    const failing: RevocationSnapshotReader = {
+      live: async () => {
+        throw new Error('auth-api down');
+      },
+    };
+
+    await start(redis, failing);
+
+    expect(warnings).toEqual([
+      expect.stringContaining('snapshot source unreachable'),
+    ]);
+    expect(warnings.join('\n')).not.toContain('stream unreachable');
+  });
+
+  it('names the stream when only Redis fails', async () => {
+    const offline = createTestRedis('redis://127.0.0.1:1/0');
+    try {
+      await start(offline);
+
+      expect(warnings).toEqual([expect.stringContaining('stream unreachable')]);
+    } finally {
+      await feed?.stop();
+      feed = undefined;
+      offline.disconnect();
+    }
   });
 });

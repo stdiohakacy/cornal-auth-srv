@@ -1,22 +1,15 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { jwtVerify, SignJWT } from 'jose';
+import { SignJWT } from 'jose';
+import {
+  ACCESS_TOKEN_TYPE,
+  verifyAccessToken,
+} from '#src/sdk/verify-access-token.js';
 import {
   fromEpochSeconds,
   toEpochSeconds,
 } from '#src/shared/domain/duration.js';
-import type {
-  AccessClaims,
-  AccessTokenService,
-  OrgClaims,
-} from '../application/ports.js';
+import type { AccessClaims, AccessTokenService } from '../application/ports.js';
 import type { KeyRing } from './key-ring.js';
-
-/** RFC 9068 access-token media type, so ID tokens or other JWTs are never accepted as access tokens. */
-const TOKEN_TYPE = 'at+jwt';
-const CLOCK_TOLERANCE_SECONDS = 30;
-
-const isStringArray = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((item) => typeof item === 'string');
 
 export class JoseTokenService implements AccessTokenService {
   constructor(
@@ -48,7 +41,7 @@ export class JoseTokenService implements AccessTokenService {
       .setProtectedHeader({
         alg: 'ES256',
         kid: this.keys.signer.kid,
-        typ: TOKEN_TYPE,
+        typ: ACCESS_TOKEN_TYPE,
       })
       .setSubject(claims.sub)
       .setIssuer(this.issuer)
@@ -61,56 +54,34 @@ export class JoseTokenService implements AccessTokenService {
   }
 
   async verify(token: string): Promise<AccessClaims | undefined> {
-    try {
-      const { payload } = await jwtVerify(token, this.keys.verificationKeys, {
+    const verified = await verifyAccessToken(
+      token,
+      this.keys.verificationKeys,
+      {
         issuer: this.issuer,
         audience: this.audience,
-        algorithms: ['ES256'],
-        typ: TOKEN_TYPE,
-        clockTolerance: CLOCK_TOLERANCE_SECONDS,
-      });
-      const { sub, sid, uv, amr, auth_time: authTime } = payload;
-      if (
-        typeof sub !== 'string' ||
-        typeof sid !== 'string' ||
-        typeof uv !== 'number' ||
-        !isStringArray(amr) ||
-        typeof authTime !== 'number'
-      ) {
-        return undefined;
-      }
-      const org = readOrgClaims(payload);
-      if (org === null) return undefined; // partial org claims: not a token we issued
-      return {
-        sub,
-        sid,
-        uv,
-        amr,
-        authTime: fromEpochSeconds(authTime),
-        ...(org ? { org } : {}),
-      };
-    } catch {
-      return undefined; // bad signature, unknown kid, wrong iss/aud/typ, expired, malformed
-    }
+      },
+    );
+    if (verified === undefined) return undefined;
+    const { sub, sid, uv, amr, authTime, org } = verified;
+    return {
+      sub,
+      sid,
+      uv,
+      amr,
+      authTime: fromEpochSeconds(authTime),
+      ...(org
+        ? {
+            org: {
+              orgId: org.id,
+              membershipId: org.mid,
+              mv: org.mv,
+              ov: org.ov,
+              pcv: org.pcv,
+              pbits: org.pbits,
+            },
+          }
+        : {}),
+    };
   }
-}
-
-/** All six org claims, none of them (undefined), or a malformed mix (null). */
-function readOrgClaims(
-  payload: Record<string, unknown>,
-): OrgClaims | undefined | null {
-  const { org, mid, mv, ov, pcv, pbits } = payload;
-  if ([org, mid, mv, ov, pcv, pbits].every((value) => value === undefined))
-    return undefined;
-  if (
-    typeof org === 'string' &&
-    typeof mid === 'string' &&
-    typeof mv === 'number' &&
-    typeof ov === 'number' &&
-    typeof pcv === 'number' &&
-    typeof pbits === 'string'
-  ) {
-    return { orgId: org, membershipId: mid, mv, ov, pcv, pbits };
-  }
-  return null;
 }

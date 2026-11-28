@@ -2,11 +2,7 @@ import { OnOutboxMessage } from '@nestjs/outbox';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { REVOCATION_ISSUED } from '../domain/revocation-issued.js';
-
-/** Redis stream (for XREAD catch-up) and pub/sub channel (for push) share this name. */
-export const REVOCATION_STREAM = 'revocations';
-/** Approximate cap: far more than one access-TTL window of revocations. */
-export const REVOCATION_STREAM_MAXLEN = 100_000;
+import { REVOCATION_STREAM_MAXLEN } from './revocation-stream.js';
 
 const RevocationIssuedEventSchema = z.object({
   type: z.literal(REVOCATION_ISSUED),

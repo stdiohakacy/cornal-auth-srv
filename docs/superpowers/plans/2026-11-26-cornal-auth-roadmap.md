@@ -264,24 +264,36 @@ Ref: SD§1.2, SD§4.2
 
 Ref: SD§1.1–1.3
 
-- [ ] `src/agent/main.ts`: `node:http` on a UDS, no Nest DI and no DB. Package it as a separate container or entry.
-- [ ] `jwks-cache.ts`: `jose.createLocalJWKSet`, refreshed from auth-api every 5 minutes or on an unknown `kid`.
-- [ ] `revocation-feed.ts`:
-  - `SUBSCRIBE` + `XREAD` with a cursor every 1s.
-  - On Redis errors, fall back to the snapshot from `auth-api` every 2s.
-  - `prune()` every 5s.
-  - Track a `feedStaleSince` value.
-- [ ] ext_authz handler: verify → `check` → 200 with `x-cornal-user/org/session/pcv/pbits`, or 401 `token_stale`.
-- [ ] Per-route-prefix policy:
-  - `fail-closed` for `/admin/*` and finance routes when the feed has been stale for more than 30s.
-  - Otherwise `fail-open` with an alert.
-- [ ] Envoy config: `ext_authz` HTTP over UDS, **strip client `x-cornal-*` headers**, timeout 50ms, `failure_mode_allow: false`.
-- [ ] SDK `src/sdk/verify-access-token.ts` + `permission-bits.ts`. Prepare extraction into `@cornal/authz` (no Nest imports).
-- [ ] Agent readiness probe: JWKS loaded and feed not stale.
+> **7a done** (plan `2026-11-28-phase-7a-authz-agent.md`): the agent core, tested directly and against a real auth-srv. 7b (Envoy, packaging, k6) is open.
+> Rulings:
+> - `XREAD BLOCK 1s` replaces `SUBSCRIBE`, as in 6b;
+> - `feedStaleSince` became `RevocationFeed.staleForMs(now)`, the same feed code as auth-srv, now framework-free;
+> - `permission-bits.ts` already existed since Phase 5;
+> - the JWKS cache is our own, not `createRemoteJWKSet`, because that one refetches on the request path and fails while auth-api is down.
+
+**7a**
+- [x] `src/agent/main.ts`: `node:http`, no Nest DI and no DB (an import-graph test guards this).
+  - Listens on a UDS (`AGENT_SOCKET_PATH`) or TCP `AGENT_PORT`.
+  - Entry `pnpm agent:start` = `dist/agent/main.js`.
+- [x] `jwks-cache.ts`: `createLocalJWKSet`, refreshed in the background every 5 minutes, or on an unknown `kid` (at most once per 30s). Keeps the last good set when a fetch fails.
+- [x] Revocation feed: `XREAD BLOCK 1s` with a cursor. On Redis errors it falls back to the auth-api snapshot every 2s. `prune()` every 5s. Tracks `staleForMs`.
+- [x] ext_authz handler: verify → `check` → 200 with `x-cornal-user/session/org/pcv/pbits`, or 401 `token_stale`.
+- [x] Per-route-prefix policy:
+  - `fail-closed` (503) for `AGENT_FAIL_CLOSED_PREFIXES` (default `/admin,/finance`) when the feed has been stale for more than 30s;
+  - otherwise `fail-open` with a throttled warning;
+  - paths are normalized before matching.
+- [x] SDK `src/sdk/verify-access-token.ts` (shared with `JoseTokenService`) + `permission-bits.ts`, with no Nest imports.
+- [x] Agent readiness `/readyz` on the admin port (`AGENT_ADMIN_PORT`): JWKS loaded and feed not stale.
+
+**7b**
+- [ ] Envoy config: `ext_authz` HTTP over UDS, **strip client `x-cornal-*` headers**, timeout 50ms, `failure_mode_allow: false`. No ext_authz on `/auth/*` and `/.well-known/*`.
+- [ ] Agent container/entry packaging, with a UDS volume shared between Envoy and the agent.
+- [ ] k6 (via Docker) against the agent and through Envoy.
 
 **Done when:**
-- A k6 run against the agent reaches 10k RPS with p99 under 30ms (target ~2ms).
-- After a revoke, a request through Envoy gets 401 in under 5s, including with Redis stopped (fallback path).
+- [x] (7a) After a revoke, the agent returns 401 in under 5s, including when it cannot reach Redis (PG snapshot path). Covered by `test/e2e/authz-agent.e2e-spec.ts`.
+- [ ] (7b) A k6 run against the agent reaches 10k RPS with p99 under 30ms (target ~2ms).
+- [ ] (7b) The same under-5s check through Envoy, with Redis stopped.
 
 ## Phase 8 — MFA (TOTP)
 
