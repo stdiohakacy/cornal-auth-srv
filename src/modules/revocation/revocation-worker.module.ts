@@ -5,10 +5,8 @@ import {
   provideClass,
 } from '#src/shared/infrastructure/di/provide-class.js';
 import { REDIS } from '#src/shared/infrastructure/redis/redis.module.js';
-import {
-  REVOCATION_STREAM,
-  RevocationFanoutConsumer,
-} from './infrastructure/revocation-fanout.consumer.js';
+import { RevocationFanoutConsumer } from './infrastructure/revocation-fanout.consumer.js';
+import { REVOCATION_STREAM } from './infrastructure/revocation-stream.js';
 import { RevocationCleanupJob } from './infrastructure/revocation-cleanup.job.js';
 import { RevocationCoreModule } from './revocation-core.module.js';
 

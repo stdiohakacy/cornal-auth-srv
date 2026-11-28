@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { TestingModule } from '@nestjs/testing';
 import type { Redis } from 'ioredis';
 import { DataSource } from 'typeorm';
-import { REVOCATION_STREAM } from '../../src/modules/revocation/infrastructure/revocation-fanout.consumer.js';
+import { REVOCATION_STREAM } from '../../src/modules/revocation/infrastructure/revocation-stream.js';
 import { RevocationCoreModule } from '../../src/modules/revocation/revocation-core.module.js';
 import { RevocationWorkerModule } from '../../src/modules/revocation/revocation-worker.module.js';
 import {

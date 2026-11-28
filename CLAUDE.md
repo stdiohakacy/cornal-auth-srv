@@ -18,6 +18,7 @@ Auth service của hệ thống microservices cornal.
 - `test:int` / `test:e2e` cần `docker compose up -d --wait` (Mailpit xem email dev: http://localhost:8025); global setup tự tạo DB `cornal_auth_<project>` và chạy migration
 - Migration: `pnpm build && pnpm db:migrate` (`pnpm db:revert` lùi 1 bước); luôn chạy qua `DATABASE_DIRECT_URL`, không qua PgBouncer
 - OpenAPI: `OPENAPI_ENABLED=true` → Swagger UI `/docs`, JSON `/docs/openapi.json` (tắt mặc định, không bật ở production) · `pnpm build && pnpm openapi:export` ghi `openapi/{login,api}.json` (không cần DB)
+- authz-agent: `pnpm build && pnpm agent:start` (`dist/agent/main.js`, không Nest/DB; cần `AUTH_API_URL`, `INTERNAL_API_TOKEN`, `REDIS_URL`; probe `:9901/readyz`; chỉ nạp file env qua `AGENT_ENV_FILE`)
 - Node 24 (`.nvmrc`); env mẫu ở `.env.example` (`main.ts` tự nạp `.env` nếu có)
 
 ## Quy ước

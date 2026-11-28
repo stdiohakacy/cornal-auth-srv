@@ -31,7 +31,8 @@
     "db:migrate": "node dist/database/migrate.js",
     "db:revert": "node dist/database/migrate.js --revert",
     "keys:generate": "node scripts/generate-signing-key.mjs",
-    "openapi:export": "node dist/openapi/export-openapi.js"
+    "openapi:export": "node dist/openapi/export-openapi.js",
+    "agent:start": "node dist/agent/main.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",

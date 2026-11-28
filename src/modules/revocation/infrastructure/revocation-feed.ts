@@ -1,9 +1,4 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import {
-  Logger,
-  type OnApplicationBootstrap,
-  type OnApplicationShutdown,
-} from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import type { RevocationMap } from '#src/sdk/revocation-map.js';
@@ -11,14 +6,30 @@ import type { Clock } from '#src/shared/application/ports.js';
 import { seconds } from '#src/shared/domain/duration.js';
 import type { RevocationSnapshotReader } from '../application/ports.js';
 
-export const REVOCATION_POLL = {
+/** Nest's Logger and pino both fit. */
+export type FeedLogger = {
+  log(message: string): void;
+  warn(message: string): void;
+  debug(message: string): void;
+};
+
+type FeedSource = 'stream' | 'snapshot';
+
+export type FeedPolling = {
+  readonly blockMs: number;
+  readonly fallbackPollMs: number;
+  readonly pruneEveryMs: number;
+  readonly batch: number;
+};
+
+export const REVOCATION_POLL: FeedPolling = {
   /** XREAD BLOCK: a new entry arrives at once, a quiet stream costs one call per second. */
   blockMs: seconds(1),
   /** While Redis is unreachable, reload the PG snapshot this often (SD §1.3). */
   fallbackPollMs: seconds(2),
   pruneEveryMs: seconds(10),
   batch: 500,
-} as const;
+};
 
 const StreamEntrySchema = z.object({
   kind: z.enum(['user', 'session', 'membership', 'org']),
@@ -44,31 +55,47 @@ const fieldsOf = (flat: readonly string[]): Record<string, string> => {
 };
 
 /**
- * Keeps this process's RevocationMap current (roles that mount AccessTokenGuard).
+ * Keeps a process's RevocationMap current (auth-srv roles that mount AccessTokenGuard, authz-agent).
+ * Framework-free: auth-srv drives it through RevocationFeedLifecycle, the agent calls start/stop.
  * Start and every recovery: remember the stream's last id, load the live PG snapshot, then read
  * the stream from that id (the overlap is re-applied, which is harmless). Redis down: reload the
  * PG snapshot every 2s until it answers again.
  */
-export class RevocationFeed
-  implements OnApplicationBootstrap, OnApplicationShutdown
-{
-  readonly #logger = new Logger(RevocationFeed.name);
+export class RevocationFeed {
+  readonly #map: RevocationMap;
+  readonly #redis: Redis;
+  readonly #reader: RevocationSnapshotReader;
+  readonly #clock: Clock;
+  readonly #stream: string;
+  readonly #logger: FeedLogger;
+  readonly #poll: FeedPolling;
   readonly #stop = new AbortController();
   #blocking: Redis | undefined;
   #cursor: string | undefined;
   #loop: Promise<void> | undefined;
   #lastPruneMs = 0;
-  #outage = false;
+  /** Sources currently failing; one warning per outage of each, not one per retry. */
+  readonly #outages = new Set<FeedSource>();
   #lastLagMs: number | undefined;
   #lastSyncAtMs: number | undefined;
 
-  constructor(
-    private readonly map: RevocationMap,
-    private readonly redis: Redis,
-    private readonly reader: RevocationSnapshotReader,
-    private readonly clock: Clock,
-    private readonly stream: string,
-  ) {}
+  constructor(deps: {
+    readonly map: RevocationMap;
+    readonly redis: Redis;
+    readonly reader: RevocationSnapshotReader;
+    readonly clock: Clock;
+    readonly stream: string;
+    readonly logger: FeedLogger;
+    readonly poll?: Partial<FeedPolling>;
+  }) {
+    this.#map = deps.map;
+    this.#redis = deps.redis;
+    this.#reader = deps.reader;
+    this.#clock = deps.clock;
+    this.#stream = deps.stream;
+    this.#logger = deps.logger;
+    this.#poll = { ...REVOCATION_POLL, ...deps.poll };
+  }
 
   /** Commit→apply delay of the last stream entry (`revocation_lag_ms`). */
   get lastLagMs(): number | undefined {
@@ -80,17 +107,29 @@ export class RevocationFeed
     return this.#lastSyncAtMs;
   }
 
-  async onApplicationBootstrap(): Promise<void> {
+  /** How long the map may have missed revocations; Infinity before the first successful sync. */
+  staleForMs(nowMs: number): number {
+    return this.#lastSyncAtMs === undefined
+      ? Infinity
+      : Math.max(0, nowMs - this.#lastSyncAtMs);
+  }
+
+  /** Never rejects: a failed first sync is logged and retried by the loop. */
+  async start(): Promise<void> {
     // XREAD BLOCK holds its connection: give it one of its own.
-    this.#blocking = this.redis.duplicate({ lazyConnect: true });
+    this.#blocking = this.#redis.duplicate({ lazyConnect: true });
     // failures surface through the commands (and #warnOutage); don't log every reconnect
     this.#blocking.on('error', () => undefined);
     await this.#blocking.connect().catch(() => undefined);
-    await this.#resync();
+    try {
+      await this.#resync();
+    } catch {
+      this.#cursor = undefined; // #resync already reported which source failed
+    }
     this.#loop = this.#run();
   }
 
-  async onApplicationShutdown(): Promise<void> {
+  async stop(): Promise<void> {
     this.#stop.abort();
     this.#blocking?.disconnect();
     await this.#loop;
@@ -107,12 +146,14 @@ export class RevocationFeed
           await this.#pause();
           await this.#resync();
         } else {
-          await this.#readStream(this.#cursor);
+          await this.#readStream(this.#cursor).catch((error: unknown) => {
+            this.#warnOutage('stream', error);
+            throw error;
+          });
         }
         this.#prune();
-      } catch (error) {
+      } catch {
         if (this.#stopped) return;
-        this.#warnOutage(error);
         this.#cursor = undefined;
       }
     }
@@ -120,9 +161,14 @@ export class RevocationFeed
 
   async #resync(): Promise<void> {
     this.#cursor = await this.#lastStreamId();
-    const now = this.clock.now();
-    for (const entry of await this.reader.live(now)) {
-      this.map.apply({
+    const now = this.#clock.now();
+    const entries = await this.#reader.live(now).catch((error: unknown) => {
+      this.#warnOutage('snapshot', error);
+      throw error;
+    });
+    this.#recovered('snapshot');
+    for (const entry of entries) {
+      this.#map.apply({
         kind: entry.kind,
         subjectId: entry.subjectId,
         minVersion: entry.minVersion,
@@ -130,17 +176,14 @@ export class RevocationFeed
       });
     }
     this.#lastSyncAtMs = now.getTime();
-    if (this.#cursor !== undefined && this.#outage) {
-      this.#outage = false;
-      this.#logger.log('Revocation stream reachable again');
-    }
+    if (this.#cursor !== undefined) this.#recovered('stream');
   }
 
   /** Id to read after; '0-0' for an empty stream; undefined while Redis is unreachable. */
   async #lastStreamId(): Promise<string | undefined> {
     try {
-      const [last] = await this.redis.xrevrange(
-        this.stream,
+      const [last] = await this.#redis.xrevrange(
+        this.#stream,
         '+',
         '-',
         'COUNT',
@@ -148,7 +191,7 @@ export class RevocationFeed
       );
       return last?.[0] ?? '0-0';
     } catch (error) {
-      this.#warnOutage(error);
+      this.#warnOutage('stream', error);
       return undefined;
     }
   }
@@ -159,14 +202,14 @@ export class RevocationFeed
     // ioredis types XREAD loosely; the reply shape is fixed by the command.
     const reply = (await blocking.xread(
       'COUNT',
-      REVOCATION_POLL.batch,
+      this.#poll.batch,
       'BLOCK',
-      REVOCATION_POLL.blockMs,
+      this.#poll.blockMs,
       'STREAMS',
-      this.stream,
+      this.#stream,
       cursor,
     )) as XReadReply;
-    const nowMs = this.clock.now().getTime();
+    const nowMs = this.#clock.now().getTime();
     this.#lastSyncAtMs = nowMs;
     for (const [, entries] of reply ?? []) {
       for (const [id, flat] of entries) {
@@ -183,32 +226,38 @@ export class RevocationFeed
       return;
     }
     const { issuedAtMs, ...entry } = parsed.data;
-    this.map.apply(entry);
+    this.#map.apply(entry);
     this.#lastLagMs = Math.max(0, nowMs - issuedAtMs);
-    this.#logger.debug({ msg: 'revocation applied', lagMs: this.#lastLagMs });
+    this.#logger.debug(`revocation applied, lagMs=${this.#lastLagMs}`);
   }
 
   #prune(): void {
-    const nowMs = this.clock.now().getTime();
-    if (nowMs - this.#lastPruneMs < REVOCATION_POLL.pruneEveryMs) return;
+    const nowMs = this.#clock.now().getTime();
+    if (nowMs - this.#lastPruneMs < this.#poll.pruneEveryMs) return;
     this.#lastPruneMs = nowMs;
-    this.map.prune(nowMs);
+    this.#map.prune(nowMs);
   }
 
   async #pause(): Promise<void> {
-    await sleep(REVOCATION_POLL.fallbackPollMs, undefined, {
+    await sleep(this.#poll.fallbackPollMs, undefined, {
       signal: this.#stop.signal,
     }).catch(() => undefined);
   }
 
-  /** One warning per outage, not one per retry. */
-  #warnOutage(error: unknown): void {
-    if (this.#outage || this.#stopped) return;
-    this.#outage = true;
-    this.#logger.warn(
-      `Revocation stream unreachable, polling the PG snapshot: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
+  /** One warning per outage of each source, not one per retry. */
+  #warnOutage(source: FeedSource, error: unknown): void {
+    if (this.#outages.has(source) || this.#stopped) return;
+    this.#outages.add(source);
+    const detail = error instanceof Error ? error.message : String(error);
+    const message =
+      source === 'stream'
+        ? `Revocation stream unreachable, reloading the snapshot source every ${this.#poll.fallbackPollMs}ms`
+        : 'Revocation snapshot source unreachable';
+    this.#logger.warn(`${message}: ${detail}`);
+  }
+
+  #recovered(source: FeedSource): void {
+    if (this.#outages.delete(source))
+      this.#logger.log(`Revocation ${source} reachable again`);
   }
 }
