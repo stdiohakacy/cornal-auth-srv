@@ -68,6 +68,7 @@ describe('RevocationFanoutConsumer (integration)', () => {
       subjectId,
       minVersion: '7',
       expiresAtMs: String(expiresAtMs),
+      issuedAtMs: String(NOW.getTime()),
       reason: 'member_changed',
     });
     expect(await received.next).toEqual({
@@ -75,6 +76,7 @@ describe('RevocationFanoutConsumer (integration)', () => {
       subjectId,
       minVersion: 7,
       expiresAtMs,
+      issuedAtMs: NOW.getTime(),
     });
   });
 

@@ -10,6 +10,7 @@ export const REVOCATION_STREAM_MAXLEN = 100_000;
 
 const RevocationIssuedEventSchema = z.object({
   type: z.literal(REVOCATION_ISSUED),
+  occurredAt: z.iso.datetime(),
   payload: z.object({
     kind: z.enum(['user', 'session', 'membership', 'org']),
     subjectId: z.string(),
@@ -32,9 +33,11 @@ export class RevocationFanoutConsumer {
 
   @OnOutboxMessage(REVOCATION_ISSUED, { consumer: 'revocation-fanout' })
   async fanOut(message: unknown): Promise<void> {
-    const { kind, subjectId, minVersion, reason, expiresAt } =
-      RevocationIssuedEventSchema.parse(message).payload;
+    const event = RevocationIssuedEventSchema.parse(message);
+    const { kind, subjectId, minVersion, reason, expiresAt } = event.payload;
     const expiresAtMs = Date.parse(expiresAt);
+    // issued inside the committing transaction: the start of the commit→apply lag
+    const issuedAtMs = Date.parse(event.occurredAt);
     const results = await this.redis
       .multi()
       .xadd(
@@ -51,12 +54,20 @@ export class RevocationFanoutConsumer {
         minVersion === null ? '' : String(minVersion),
         'expiresAtMs',
         String(expiresAtMs),
+        'issuedAtMs',
+        String(issuedAtMs),
         'reason',
         reason,
       )
       .publish(
         this.stream,
-        JSON.stringify({ kind, subjectId, minVersion, expiresAtMs }),
+        JSON.stringify({
+          kind,
+          subjectId,
+          minVersion,
+          expiresAtMs,
+          issuedAtMs,
+        }),
       )
       .exec();
     const failure = results?.find(([error]) => error !== null)?.[0];

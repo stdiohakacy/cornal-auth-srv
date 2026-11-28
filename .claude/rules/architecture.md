@@ -49,6 +49,7 @@ Sources: `../CORNAL_AUTH_ARCHITECTURE_PLAYBOOK.md`, `../CORNAL_AUTH_SYSTEM_DESIG
 - Revocation is version-based (user/session/membership/org), never timestamp-based.
 - Same error for unknown email and wrong password. Lockout lives in the User aggregate.
 - Every org-scoped route checks token `org` === route `:orgId`.
+- AccessTokenGuard also checks `RevocationMap` (src/sdk, fed by `RevocationFeed`); a stale token gets 401 `token_stale`.
 
 ## Dependencies
 - Node built-ins first (crypto, AsyncLocalStorage, process.loadEnvFile), then first-party @nestjs/*, then others.

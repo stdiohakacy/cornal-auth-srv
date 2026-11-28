@@ -1,4 +1,5 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { ScheduleModule } from '@nestjs/schedule';
 import { AppConfigModule } from './config/app-config.module.js';
 import type { AppConfig, AppRole } from './config/env.schema.js';
 import { HealthModule } from './health/health.module.js';
@@ -43,6 +44,8 @@ function roleModules(role: AppRole) {
       ];
     case 'worker':
       return [
+        // scheduled jobs run only in the worker role
+        ScheduleModule.forRoot(),
         IdentityWorkerModule,
         SessionWorkerModule,
         OrganizationWorkerModule,

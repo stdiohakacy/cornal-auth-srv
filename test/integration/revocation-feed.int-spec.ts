@@ -1,0 +1,191 @@
+import { randomUUIDv7 } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { TestingModule } from '@nestjs/testing';
+import type { Redis } from 'ioredis';
+import { DataSource } from 'typeorm';
+import { RevocationFeed } from '../../src/modules/revocation/infrastructure/revocation-feed.js';
+import { TypeOrmRevocationSnapshotReader } from '../../src/modules/revocation/infrastructure/typeorm-revocation-snapshot.reader.js';
+import {
+  type RevocationClaims,
+  RevocationMap,
+} from '../../src/sdk/revocation-map.js';
+import { createPersistenceApp } from './support/persistence-app.js';
+import { createTestRedis } from './support/redis.js';
+
+const clock = { now: () => new Date() };
+const claimsFor = (over: Partial<RevocationClaims>): RevocationClaims => ({
+  sub: randomUUIDv7(),
+  sid: randomUUIDv7(),
+  uv: 0,
+  ...over,
+});
+
+/** Polls `probe` every 50ms until it is true or `withinMs` passes; returns the elapsed ms. */
+async function eventually(
+  probe: () => boolean,
+  withinMs: number,
+): Promise<number> {
+  const start = Date.now();
+  while (!probe()) {
+    if (Date.now() - start > withinMs)
+      throw new Error(`not true within ${withinMs}ms`);
+    await sleep(50);
+  }
+  return Date.now() - start;
+}
+
+describe('RevocationFeed (integration)', () => {
+  let moduleRef: TestingModule;
+  let dataSource: DataSource;
+  let redis: Redis;
+  let stream: string;
+  let map: RevocationMap;
+  let feed: RevocationFeed | undefined;
+
+  const insertLive = (
+    kind: string,
+    subjectId: string,
+    minVersion: number | null,
+  ) =>
+    dataSource.query(
+      `INSERT INTO revocation_events (kind, subject_id, min_version, reason, expires_at)
+       VALUES ($1, $2, $3, 'test', now() + interval '10 minutes')`,
+      [kind, subjectId, minVersion],
+    );
+  const start = async (client: Redis = redis): Promise<RevocationFeed> => {
+    feed = new RevocationFeed(
+      map,
+      client,
+      new TypeOrmRevocationSnapshotReader(dataSource),
+      clock,
+      stream,
+    );
+    await feed.onApplicationBootstrap();
+    return feed;
+  };
+
+  beforeAll(async () => {
+    moduleRef = await createPersistenceApp();
+    dataSource = moduleRef.get(DataSource);
+  });
+
+  afterAll(async () => {
+    await moduleRef.close();
+  });
+
+  beforeEach(async () => {
+    redis = createTestRedis();
+    await redis.connect();
+    stream = `revocations-test-${randomUUIDv7()}`;
+    map = new RevocationMap();
+  });
+
+  afterEach(async () => {
+    await feed?.onApplicationShutdown();
+    feed = undefined;
+    await redis.del(stream);
+    redis.disconnect();
+  });
+
+  it('starts from the PG snapshot', async () => {
+    const mid = randomUUIDv7();
+    await insertLive('membership', mid, 2);
+
+    await start();
+
+    expect(map.check(claimsFor({ mid, mv: 1 }), Date.now())).toEqual({
+      ok: false,
+      reason: 'stale_membership',
+    });
+  });
+
+  it('applies a new stream entry within 1s', async () => {
+    const live = await start();
+    const sid = randomUUIDv7();
+    const now = Date.now();
+
+    await redis.xadd(
+      stream,
+      '*',
+      'kind',
+      'session',
+      'subjectId',
+      sid,
+      'minVersion',
+      '',
+      'expiresAtMs',
+      String(now + 60_000),
+      'issuedAtMs',
+      String(now),
+      'reason',
+      'logout',
+    );
+
+    await eventually(() => !map.check(claimsFor({ sid }), Date.now()).ok, 1000);
+    expect(typeof live.lastLagMs).toBe('number');
+  });
+
+  it('skips a malformed entry and keeps reading', async () => {
+    await start();
+    const sub = randomUUIDv7();
+    const now = Date.now();
+
+    await redis.xadd(stream, '*', 'kind', 'nope');
+    await redis.xadd(
+      stream,
+      '*',
+      'kind',
+      'user',
+      'subjectId',
+      sub,
+      'minVersion',
+      '5',
+      'expiresAtMs',
+      String(now + 60_000),
+      'issuedAtMs',
+      String(now),
+      'reason',
+      'password_change',
+    );
+
+    await eventually(
+      () => !map.check(claimsFor({ sub, uv: 4 }), Date.now()).ok,
+      1000,
+    );
+  });
+
+  it('falls back to the PG snapshot while Redis is unreachable', async () => {
+    const offline = createTestRedis('redis://127.0.0.1:1/0');
+    const first = randomUUIDv7();
+    const later = randomUUIDv7();
+    await insertLive('user', first, 3);
+
+    try {
+      await start(offline);
+      expect(map.check(claimsFor({ sub: first, uv: 2 }), Date.now()).ok).toBe(
+        false,
+      );
+
+      await insertLive('user', later, 3);
+      await eventually(
+        () => !map.check(claimsFor({ sub: later, uv: 2 }), Date.now()).ok,
+        3000,
+      );
+    } finally {
+      await feed?.onApplicationShutdown();
+      feed = undefined;
+      offline.disconnect();
+    }
+  });
+
+  it('stops promptly on shutdown', async () => {
+    const live = await start();
+    await sleep(100); // let XREAD BLOCK start
+
+    const begin = Date.now();
+    await live.onApplicationShutdown();
+    feed = undefined;
+
+    expect(Date.now() - begin).toBeLessThan(1500);
+  });
+});
