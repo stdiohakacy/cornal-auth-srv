@@ -88,7 +88,7 @@ describe('identity (e2e)', () => {
       {
         to: email,
         template: 'account-exists',
-        data: { link: 'http://localhost:3000/login' },
+        data: { link: 'http://localhost:3001/login' },
       },
     ]);
   });

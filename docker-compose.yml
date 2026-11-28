@@ -84,7 +84,101 @@ services:
       timeout: 3s
       retries: 30
 
+  # --- Gateway stack (`--profile gateway`): Envoy + authz-agent sidecar + a stand-in upstream.
+  # auth-srv runs on the host at :3901 (gateway tests, `pnpm bench:agent`).
+  redis-gw:
+    profiles: ['gateway']
+    image: redis:7-alpine
+    ports:
+      - '6380:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  authz-agent:
+    profiles: ['gateway']
+    build: { context: ., target: authz-agent }
+    image: cornal-authz-agent:dev
+    environment:
+      AGENT_SOCKET_PATH: /var/run/cornal/authz.sock
+      AGENT_WORKERS: '2'
+      AGENT_ADMIN_PORT: '9901'
+      AUTH_API_URL: http://host.docker.internal:3901
+      INTERNAL_API_TOKEN: ${GATEWAY_INTERNAL_TOKEN:-gateway-internal-token-000000000000000}
+      REDIS_URL: redis://redis-gw:6379
+      JWT_ISSUER: ${JWT_ISSUER:-http://localhost:3000}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-cornal-platform}
+    extra_hosts: ['host.docker.internal:host-gateway']
+    ports:
+      - '9901:9901'
+    volumes:
+      - authz-sock:/var/run/cornal
+    depends_on:
+      redis-gw: { condition: service_healthy }
+    healthcheck:
+      # liveness: readiness needs auth-srv, which starts after the stack
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:9901/livez']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  echo:
+    profiles: ['gateway']
+    image: node:24.22.1-alpine
+    command: ['node', '/srv/echo-upstream.mjs']
+    volumes:
+      - ./deploy/gateway/echo-upstream.mjs:/srv/echo-upstream.mjs:ro
+
+  envoy:
+    profiles: ['gateway']
+    image: envoyproxy/envoy:v1.39.6
+    command: ['-c', '/etc/envoy/envoy.yaml', '--log-level', 'warn']
+    extra_hosts: ['host.docker.internal:host-gateway']
+    ports:
+      - '8080:8080'
+    volumes:
+      - ./deploy/envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro
+      - authz-sock:/var/run/cornal
+    depends_on:
+      authz-agent: { condition: service_healthy }
+      echo: { condition: service_started }
+
+  # --- Load test (`--profile bench`, with `gateway`): see scripts/bench/run-bench.mjs.
+  authz-agent-tcp:
+    profiles: ['bench']
+    image: cornal-authz-agent:dev
+    environment:
+      AGENT_PORT: '9191'
+      AGENT_WORKERS: '2'
+      AGENT_ADMIN_PORT: '9902'
+      AUTH_API_URL: http://host.docker.internal:3901
+      INTERNAL_API_TOKEN: ${GATEWAY_INTERNAL_TOKEN:-gateway-internal-token-000000000000000}
+      REDIS_URL: redis://redis-gw:6379
+      JWT_ISSUER: ${JWT_ISSUER:-http://localhost:3000}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-cornal-platform}
+      LOG_LEVEL: warn
+    extra_hosts: ['host.docker.internal:host-gateway']
+    ports:
+      - '9191:9191'
+      - '9902:9902'
+    depends_on:
+      authz-agent: { condition: service_healthy } # builds the shared image first
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:9902/livez']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  k6:
+    profiles: ['bench']
+    image: grafana/k6:2.3.0
+    volumes:
+      - ./bench/k6:/bench:ro
+
 volumes:
   postgres-data:
   redis-data:
   nats-data:
+  authz-sock:

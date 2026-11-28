@@ -1,4 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
+import { connect, createServer, type Server, type Socket } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { TestingModule } from '@nestjs/testing';
 import type { Redis } from 'ioredis';
@@ -11,7 +12,7 @@ import {
   RevocationMap,
 } from '../../src/sdk/revocation-map.js';
 import { createPersistenceApp } from './support/persistence-app.js';
-import { createTestRedis } from './support/redis.js';
+import { createTestRedis, testRedisUrl } from './support/redis.js';
 
 const clock = { now: () => new Date() };
 /** Captures warnings; the other levels are dropped. */
@@ -27,6 +28,44 @@ const claimsFor = (over: Partial<RevocationClaims>): RevocationClaims => ({
   uv: 0,
   ...over,
 });
+
+/**
+ * TCP proxy to Redis that can black-hole traffic without closing anything: a network partition
+ * where the peer vanishes and no FIN/RST ever arrives.
+ */
+async function partitionableProxy(target: URL) {
+  const sockets: Socket[] = [];
+  let partitioned = false;
+  const server: Server = createServer((client) => {
+    sockets.push(client);
+    if (partitioned) return; // accepted, never answered
+    const upstream = connect(Number(target.port || 6379), target.hostname);
+    sockets.push(upstream);
+    client.on('data', (chunk) => {
+      if (!partitioned) upstream.write(chunk);
+    });
+    upstream.on('data', (chunk) => {
+      if (!partitioned) client.write(chunk);
+    });
+    client.on('error', () => undefined);
+    upstream.on('error', () => undefined);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as { port: number };
+  const url = new URL(target);
+  url.hostname = '127.0.0.1';
+  url.port = String(port);
+  return {
+    url: url.toString(),
+    partition: () => {
+      partitioned = true;
+    },
+    close: async () => {
+      for (const socket of sockets) socket.destroy();
+      await new Promise((resolve) => server.close(resolve));
+    },
+  };
+}
 
 /** Polls `probe` every 50ms until it is true or `withinMs` passes; returns the elapsed ms. */
 async function eventually(
@@ -268,4 +307,28 @@ describe('RevocationFeed (integration)', () => {
       offline.disconnect();
     }
   });
+
+  it('falls back to the snapshot when Redis silently stops answering mid-read', async () => {
+    const proxy = await partitionableProxy(new URL(testRedisUrl()));
+    const viaProxy = createTestRedis(proxy.url);
+    await viaProxy.connect();
+    const sub = randomUUIDv7();
+
+    try {
+      await start(viaProxy);
+      await sleep(300); // XREAD BLOCK is now in flight through the proxy
+      proxy.partition();
+      await insertLive('user', sub, 3);
+
+      await eventually(
+        () => !map.check(claimsFor({ sub, uv: 2 }), Date.now()).ok,
+        5000,
+      );
+    } finally {
+      await feed?.stop();
+      feed = undefined;
+      viaProxy.disconnect();
+      await proxy.close();
+    }
+  }, 15_000);
 });

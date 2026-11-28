@@ -264,7 +264,8 @@ Ref: SD§1.2, SD§4.2
 
 Ref: SD§1.1–1.3
 
-> **7a done** (plan `2026-11-28-phase-7a-authz-agent.md`): the agent core, tested directly and against a real auth-srv. 7b (Envoy, packaging, k6) is open.
+> ✅ **7a + 7b done.**
+> - Plans: `2026-11-28-phase-7a-authz-agent.md` (agent core) and `2026-11-28-phase-7b-gateway-envoy.md` (Envoy, container, k6).
 > Rulings:
 > - `XREAD BLOCK 1s` replaces `SUBSCRIBE`, as in 6b;
 > - `feedStaleSince` became `RevocationFeed.staleForMs(now)`, the same feed code as auth-srv, now framework-free;
@@ -286,14 +287,36 @@ Ref: SD§1.1–1.3
 - [x] Agent readiness `/readyz` on the admin port (`AGENT_ADMIN_PORT`): JWKS loaded and feed not stale.
 
 **7b**
-- [ ] Envoy config: `ext_authz` HTTP over UDS, **strip client `x-cornal-*` headers**, timeout 50ms, `failure_mode_allow: false`. No ext_authz on `/auth/*` and `/.well-known/*`.
-- [ ] Agent container/entry packaging, with a UDS volume shared between Envoy and the agent.
-- [ ] k6 (via Docker) against the agent and through Envoy.
+- [x] `deploy/envoy/envoy.yaml` (Envoy v1.39.6):
+  - `ext_authz` HTTP over UDS, timeout 50ms, `failure_mode_allow: false`, `status_on_error: 503`;
+  - a circuit breaker on the agent cluster (256 / 128 / 256);
+  - a Lua filter, first in the chain, **strips client `x-cornal-*` headers** on every route;
+  - `/internal/*` is answered 404 at the edge;
+  - ext_authz is off for `/auth/*` and `/.well-known/*`;
+  - `normalize_path` and `merge_slashes`;
+  - upstream DNS is `V4_ONLY`, because `host.docker.internal` also resolves to IPv6.
+- [x] `Dockerfile`: one build, targets `auth-srv` and `authz-agent`, running as user `node`.
+  - The agent socket is mode `0o666` inside a volume shared only with Envoy, because Envoy runs as another uid.
+  - `AGENT_WORKERS` (node:cluster, default = CPU count) runs N processes on the same socket. The primary replaces any worker that dies.
+- [x] Compose profiles:
+  - `gateway`: `redis-gw`, `authz-agent`, `envoy`, `echo`;
+  - `bench`: `authz-agent-tcp`, `k6` 2.3.0.
+- [x] `pnpm test:gateway` (`test/gateway/*.gw-spec.ts`): 9 tests through Envoy covering header spoofing, `/internal`, public routes, revoke, revoke with Redis stopped, agent down → 503, and a worker crash.
+- [x] `pnpm bench:agent` (`scripts/bench/run-bench.mjs`, k6 in compose).
 
 **Done when:**
 - [x] (7a) After a revoke, the agent returns 401 in under 5s, including when it cannot reach Redis (PG snapshot path). Covered by `test/e2e/authz-agent.e2e-spec.ts`.
-- [ ] (7b) A k6 run against the agent reaches 10k RPS with p99 under 30ms (target ~2ms).
-- [ ] (7b) The same under-5s check through Envoy, with Redis stopped.
+- [x] (7b) A k6 run against the agent reaches 10k RPS with p99 under 30ms.
+  - Measured on Docker Desktop with 10 vCPU and `AGENT_WORKERS=2`: **~9,990 req/s, p99 3.2–4.5ms**, p95 1.2–1.5ms, median ~0.45ms, 0% errors. One run straight after the full test suite gave p99 27ms: the machine was still loaded.
+  - Through Envoy → agent → echo: ~9,990 req/s, p99 16–17.6ms, with 0.06–0.34% 503 (ext_authz timeouts while k6, Envoy, echo and the agents share the VM).
+  - A single process saturates (ELU ~85%) and returned 0.6–18% 503 through Envoy. That is why there are multiple workers.
+- [x] (7b) The under-5s check through Envoy, with Redis stopped. Covered by `test/gateway/envoy.gw-spec.ts`.
+
+> **Redis partitions:** the feed's blocking connection has a `commandTimeout` (block + 500ms). A peer that vanishes without FIN/RST therefore falls back to the snapshot in ~3s, instead of leaving XREAD waiting forever.
+
+> **Key rotation runbook:**
+> - The agent refetches JWKS on an unknown `kid` at most once per 30s.
+> - Publish the next key as the *second* entry of `JWT_SIGNING_KEYS` at least 5 minutes before promoting it to first. Every agent then already has it from its scheduled refresh.
 
 ## Phase 8 — MFA (TOTP)
 

@@ -1,5 +1,8 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
+import { statSync } from 'node:fs';
+import { createServer, request as httpRequest, type Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Redis } from 'ioredis';
@@ -277,5 +280,34 @@ describe('authz-agent (integration)', () => {
     } finally {
       await new Promise((resolve) => blocker.close(resolve));
     }
+  });
+
+  it('serves over a Unix socket that other users can connect to', async () => {
+    const socketPath = join(tmpdir(), `cornal-agent-${randomUUIDv7()}.sock`);
+    const viaSocket = (token: string) =>
+      new Promise<number>((resolve, reject) => {
+        httpRequest(
+          {
+            socketPath,
+            path: '/orders',
+            headers: { authorization: `Bearer ${token}` },
+          },
+          (res) => {
+            res.resume();
+            resolve(res.statusCode ?? 0);
+          },
+        )
+          .on('error', reject)
+          .end();
+      });
+
+    await start({ AGENT_SOCKET_PATH: socketPath });
+    expect(statSync(socketPath).mode & 0o777).toBe(0o666);
+    expect(await viaSocket(await tokenBy(k1))).toBe(200);
+
+    await agent?.stop();
+    agent = undefined;
+    await start({ AGENT_SOCKET_PATH: socketPath }); // leftover socket is unlinked
+    expect(await viaSocket(await tokenBy(k1))).toBe(200);
   });
 });

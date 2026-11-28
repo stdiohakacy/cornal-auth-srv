@@ -12,7 +12,7 @@ import { IssueOrgInvitationUseCase } from './issue-org-invitation.use-case.js';
 import { ListOrgInvitationsUseCase } from './list-org-invitations.use-case.js';
 import { RevokeOrgInvitationUseCase } from './revoke-org-invitation.use-case.js';
 
-const URL_BASE = 'http://localhost:3000/accept-invitation';
+const URL_BASE = 'http://localhost:3001/accept-invitation';
 
 function setup() {
   const users = new InMemoryUserRepository();

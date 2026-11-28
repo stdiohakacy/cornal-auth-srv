@@ -17,7 +17,7 @@ describe('parseConfig', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.APP_ROLE).toBe('api');
-    expect(result.value.PORT).toBe(3001);
+    expect(result.value.PORT).toBe(3000);
     expect(result.value.NODE_ENV).toBe('development');
   });
 
@@ -124,7 +124,7 @@ describe('parseConfig', () => {
     expect(parseConfig(minimalEnv)).toMatchObject({
       ok: true,
       value: {
-        EMAIL_VERIFICATION_URL: 'http://localhost:3000/verify-email',
+        EMAIL_VERIFICATION_URL: 'http://localhost:3001/verify-email',
         EMAIL_TRANSPORT: 'log',
       },
     });
@@ -154,7 +154,7 @@ describe('parseConfig', () => {
   it('APP_LOGIN_URL defaults locally; UV_THREADPOOL_SIZE is optional and bounded', () => {
     expect(parseConfig(minimalEnv)).toMatchObject({
       ok: true,
-      value: { APP_LOGIN_URL: 'http://localhost:3000/login' },
+      value: { APP_LOGIN_URL: 'http://localhost:3001/login' },
     });
     expect(
       parseConfig({ ...minimalEnv, UV_THREADPOOL_SIZE: '16' }),
@@ -197,7 +197,7 @@ describe('parseConfig', () => {
     ).toMatchObject({
       ok: true,
       value: {
-        PASSWORD_RESET_URL: 'http://localhost:3000/reset-password',
+        PASSWORD_RESET_URL: 'http://localhost:3001/reset-password',
         PASSWORD_BREACH_CHECK: false,
       },
     });
@@ -248,7 +248,7 @@ describe('parseConfig', () => {
     expect(parseConfig(minimalEnv)).toMatchObject({
       ok: true,
       value: {
-        JWT_ISSUER: 'http://localhost:3001',
+        JWT_ISSUER: 'http://localhost:3000',
         JWT_AUDIENCE: 'cornal-platform',
         ACCESS_TOKEN_TTL_SECONDS: 600,
         REFRESH_IDLE_TTL_SECONDS: 1_209_600,
