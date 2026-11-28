@@ -64,9 +64,17 @@ export const AccessErrorCode = {
 export type AccessErrorCode =
   (typeof AccessErrorCode)[keyof typeof AccessErrorCode];
 
+export const MfaErrorCode = {
+  AlreadyEnrolled: 'MFA.ALREADY_ENROLLED',
+  NotEnrolled: 'MFA.NOT_ENROLLED',
+  InvalidCode: 'MFA.INVALID_CODE',
+} as const;
+export type MfaErrorCode = (typeof MfaErrorCode)[keyof typeof MfaErrorCode];
+
 export type ErrorCode =
   | CommonErrorCode
   | IdentityErrorCode
   | SessionErrorCode
   | OrgErrorCode
-  | AccessErrorCode;
+  | AccessErrorCode
+  | MfaErrorCode;

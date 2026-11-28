@@ -47,6 +47,7 @@ Sources: `../CORNAL_AUTH_ARCHITECTURE_PLAYBOOK.md`, `../CORNAL_AUTH_SYSTEM_DESIG
 - Refresh cookie `cornal_rt` HttpOnly/Secure/SameSite=Strict/Path=/auth (set and clear with the same attributes); mobile uses `X-Client-Type: mobile` + body.
 - Errors repositories throw and use cases catch (e.g. ConcurrencyConflictError) live in shared/domain, never in infrastructure.
 - Revocation is version-based (user/session/membership/org), never timestamp-based.
+- MFA: TOTP secrets are sealed with AES-256-GCM (`MFA_ENCRYPTION_KEYS`, AAD = user id, `key_id` per row); recovery codes are stored as HMAC (`MFA_RECOVERY_CODE_KEY`) and returned once. A code is accepted only through `VerifyMfaCodeUseCase`, which consumes the TOTP step / recovery code atomically.
 - Same error for unknown email and wrong password. Lockout lives in the User aggregate.
 - Every org-scoped route checks token `org` === route `:orgId`.
 - AccessTokenGuard also checks `RevocationMap` (src/sdk, fed by `RevocationFeed`); a stale token gets 401 `token_stale`.

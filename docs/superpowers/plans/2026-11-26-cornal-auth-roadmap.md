@@ -322,17 +322,27 @@ Ref: SD§1.1–1.3
 
 Ref: SD§3.5
 
-- [ ] TOTP using RFC 6238 on `node:crypto` HMAC-SHA1, 6 digits / 30s / ±1. Test against the RFC 6238 test vectors.
-- [ ] Encrypt the secret with AES-256-GCM, AAD = `user_id`, plus `key_id` for key rotation. Keys come from KMS or an env secret.
-- [ ] Enroll (QR `otpauth://`) → confirm with a code → 10 recovery codes stored as HMAC.
-- [ ] MFA challenge in Redis (5 min, 5 attempts, bound to `userId` + device fingerprint). Plug it into `Login` from P4.
-- [ ] Anti-replay with `UPDATE … WHERE last_used_step < $step`. Single-use recovery codes.
+> **8a done** (plan `2026-11-28-phase-8a-mfa-enrollment.md`): TOTP core, encrypted secrets, enrollment and recovery codes. 8b (login challenge, `/auth/mfa/verify`, disable with step-up, `mfa_required` end to end) is open.
+> Rulings:
+> - enrollment state comes from `mfa_factors`, and `users.mfa_enabled` is unused;
+> - `mfa.totp.enrolled` stays in-process until the P10 audit consumer registers it.
+
+**8a**
+- [x] TOTP using RFC 6238 on `node:crypto` HMAC-SHA1, 6 digits / 30s / ±1 (`src/modules/mfa/domain/totp.ts`). Tested against the RFC 6238 vectors.
+- [x] Encrypt the secret with AES-256-GCM, AAD = `user_id`, plus `key_id` for key rotation.
+  - Keys: `MFA_ENCRYPTION_KEYS` (JSON `[{kid,key}]`, index 0 encrypts).
+  - Required in production. Outside production a fixed, public dev key is used.
+- [x] Enroll (`POST /iam/me/mfa/totp` returns the `otpauth://` URI and the base32 secret) → confirm with a code (`/confirm`) → 10 recovery codes stored as HMAC (`MFA_RECOVERY_CODE_KEY`). Status at `GET /iam/me/mfa`.
+- [x] Anti-replay with `UPDATE … WHERE last_used_step < $step`. Recovery codes are single use (`used_at IS NULL`). The façade `VerifyMfaCodeUseCase` serves 8b.
+
+**8b**
+- [ ] MFA challenge in Redis (5 min, 5 attempts, bound to `userId` + device fingerprint). Plug it into `Login` from P4, with `POST /auth/mfa/verify`.
 - [ ] Disabling MFA requires step-up, bumps `token_version` and writes an audit event. Honour `org.mfa_required` on login and switch-org.
 
 **Done when:**
-- The RFC vectors pass.
-- Reusing the same code within one step → rejected.
-- Using a recovery code twice → rejected.
+- [x] The RFC vectors pass.
+- [x] Reusing the same code within one step → rejected, including the code that confirmed enrollment.
+- [x] Using a recovery code twice → rejected.
 
 ## Phase 9 — Google OIDC & account linking
 

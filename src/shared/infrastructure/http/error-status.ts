@@ -40,6 +40,9 @@ export const ERROR_STATUS = {
   'ORG.INVITATION_NOT_FOUND': HttpStatus.NOT_FOUND,
   'ACCESS.FORBIDDEN': HttpStatus.FORBIDDEN,
   'ACCESS.ORG_MISMATCH': HttpStatus.FORBIDDEN,
+  'MFA.ALREADY_ENROLLED': HttpStatus.CONFLICT,
+  'MFA.NOT_ENROLLED': HttpStatus.NOT_FOUND,
+  'MFA.INVALID_CODE': HttpStatus.UNAUTHORIZED,
 } as const satisfies Record<ErrorCode, HttpStatus>;
 
 export const isErrorCode = (code: string): code is ErrorCode =>

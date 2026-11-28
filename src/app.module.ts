@@ -12,6 +12,7 @@ import { RevocationWorkerModule } from './modules/revocation/revocation-worker.m
 import { IdentityApiModule } from './modules/identity/identity-api.module.js';
 import { IdentityHttpModule } from './modules/identity/identity-http.module.js';
 import { IdentityWorkerModule } from './modules/identity/identity-worker.module.js';
+import { MfaApiModule } from './modules/mfa/mfa-api.module.js';
 import {
   SessionApiModule,
   SessionHttpModule,
@@ -41,6 +42,7 @@ function roleModules(role: AppRole) {
         OrganizationApiModule,
         AccessControlHttpModule,
         RevocationApiModule,
+        MfaApiModule,
       ];
     case 'worker':
       return [

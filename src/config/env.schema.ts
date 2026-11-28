@@ -27,6 +27,40 @@ const SigningKeysSchema = z
       .min(1),
   );
 
+/** `[{ "kid": "k1", "key": "<base64 of 32 bytes>" }]`: index 0 encrypts, every kid decrypts. */
+const MfaKeysSchema = z
+  .string()
+  .transform((raw, ctx): unknown => {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'MFA_ENCRYPTION_KEYS must be JSON',
+      });
+      return z.NEVER;
+    }
+  })
+  .pipe(
+    z
+      .array(
+        z.strictObject({
+          kid: z.string().min(1).max(64),
+          key: z
+            .string()
+            .refine(
+              (key) => Buffer.from(key, 'base64').length === 32,
+              'key must be base64 of exactly 32 bytes (AES-256)',
+            ),
+        }),
+      )
+      .min(1)
+      .refine(
+        (keys) => new Set(keys.map((k) => k.kid)).size === keys.length,
+        'kids must be unique',
+      ),
+  );
+
 /** Express `trust proxy` syntax: true | false | hop count | comma-separated names/CIDRs. */
 const trustProxy = z
   .string()
@@ -104,6 +138,12 @@ export const EnvSchema = z
       .transform((value) => value === 'true'),
     /** ES256 (P-256) PKCS#8 keys. Optional outside production: an ephemeral key is generated. */
     JWT_SIGNING_KEYS: SigningKeysSchema.optional(),
+    /** AES-256-GCM keys for TOTP secrets. Optional outside production (a fixed, public dev key). */
+    MFA_ENCRYPTION_KEYS: MfaKeysSchema.optional(),
+    /** HMAC key for recovery codes. Optional outside production (a fixed, public dev key). */
+    MFA_RECOVERY_CODE_KEY: z.string().min(32).optional(),
+    /** Issuer shown by authenticator apps. */
+    MFA_ISSUER: z.string().min(1).max(64).default('Cornal'),
     JWT_ISSUER: z.url().default('http://localhost:3000'),
     JWT_AUDIENCE: z.string().min(1).default('cornal-platform'),
     ACCESS_TOKEN_TTL_SECONDS: z.coerce
@@ -132,6 +172,19 @@ export const EnvSchema = z
         message:
           'JWT_SIGNING_KEYS is required in production (ephemeral keys break every token on restart)',
       });
+    }
+    if (env.NODE_ENV === 'production') {
+      for (const key of [
+        'MFA_ENCRYPTION_KEYS',
+        'MFA_RECOVERY_CODE_KEY',
+      ] as const) {
+        if (env[key] === undefined)
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: `${key} is required in production (the dev fallback key is public)`,
+          });
+      }
     }
     if (env.REFRESH_ABSOLUTE_TTL_SECONDS < env.REFRESH_IDLE_TTL_SECONDS) {
       ctx.addIssue({
