@@ -6,6 +6,7 @@ import type { UnitOfWork } from '#src/shared/application/ports.js';
 import type { Err, Result } from '#src/shared/domain/result.js';
 import { auditHeaders, auditTopic } from '../audit/audit-message.js';
 import { RequestContext } from '../request-context/request-context.js';
+import { AppMetrics } from '../metrics/app-metrics.js';
 import { AuditedEvents } from './audited-events.js';
 import { OutboxTopics } from './outbox-topics.js';
 import { TransactionContext } from './transaction-context.js';
@@ -27,6 +28,7 @@ export class TypeOrmUnitOfWork implements UnitOfWork {
     private readonly request: RequestContext,
     private readonly topics: OutboxTopics,
     private readonly audited: AuditedEvents,
+    private readonly metrics: AppMetrics,
   ) {}
 
   async run<T, E>(work: () => Promise<Result<T, E>>): Promise<Result<T, E>> {
@@ -92,5 +94,11 @@ export class TypeOrmUnitOfWork implements UnitOfWork {
     ]);
     if (messages.length === 0) return;
     await this.outbox.add(manager, messages);
+    for (const event of events)
+      if (
+        this.topics.isPublished(event.type) ||
+        this.audited.isAudited(event.type)
+      )
+        this.metrics.domainEvents.inc({ type: event.type });
   }
 }

@@ -3,6 +3,9 @@
  * libuv threadpool, every request's latency grows together and p99 explodes. With it, excess
  * requests fail fast with 503 + Retry-After and the load balancer sends them elsewhere.
  */
+/** DI token for the process's gate (shared by the hasher and its metrics). */
+export const HASH_ADMISSION_GATE = Symbol('HASH_ADMISSION_GATE');
+
 export class HashAdmissionGate {
   #running = 0;
   readonly #waiters: Array<() => void> = [];

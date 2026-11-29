@@ -79,6 +79,8 @@ export const EnvSchema = z
       .default('development'),
     APP_ROLE: z.enum(['login', 'api', 'worker']).default('api'),
     PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
+    /** Prometheus `/metrics` listener (separate from PORT, never routed by the gateway). 0 = off. */
+    METRICS_PORT: z.coerce.number().int().min(0).max(65_535).default(9464),
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),

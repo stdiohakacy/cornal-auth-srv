@@ -105,6 +105,7 @@ services:
       AGENT_SOCKET_PATH: /var/run/cornal/authz.sock
       AGENT_WORKERS: '2'
       AGENT_ADMIN_PORT: '9901'
+      AGENT_METRICS_PORT: '9902'
       AUTH_API_URL: http://host.docker.internal:3901
       INTERNAL_API_TOKEN: ${GATEWAY_INTERNAL_TOKEN:-gateway-internal-token-000000000000000}
       REDIS_URL: redis://redis-gw:6379
@@ -113,6 +114,7 @@ services:
     extra_hosts: ['host.docker.internal:host-gateway']
     ports:
       - '9901:9901'
+      - '9902:9902'
     volumes:
       - authz-sock:/var/run/cornal
     depends_on:

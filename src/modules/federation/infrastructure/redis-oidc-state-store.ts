@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
+import { orUnavailable } from '#src/shared/infrastructure/redis/redis-unavailable.js';
 import type {
   OidcStateStore,
   PendingAuthorization,
@@ -25,11 +26,13 @@ export class RedisOidcStateStore implements OidcStateStore {
     value: PendingAuthorization,
     ttlMs: number,
   ): Promise<void> {
-    await this.redis.set(this.#key(state), JSON.stringify(value), 'PX', ttlMs);
+    await orUnavailable(() =>
+      this.redis.set(this.#key(state), JSON.stringify(value), 'PX', ttlMs),
+    );
   }
 
   async consume(state: string): Promise<PendingAuthorization | undefined> {
-    const raw = await this.redis.getdel(this.#key(state));
+    const raw = await orUnavailable(() => this.redis.getdel(this.#key(state)));
     if (raw === null) return undefined;
     try {
       const parsed = PendingSchema.safeParse(JSON.parse(raw));

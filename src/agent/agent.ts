@@ -10,6 +10,9 @@ import { RevocationMap } from '#src/sdk/revocation-map.js';
 import { seconds } from '#src/shared/domain/duration.js';
 import type { AgentConfig } from './agent-config.js';
 import { authorize } from './authorize.js';
+import { AggregatorRegistry, Registry } from 'prom-client';
+import { startMetricsServer } from '#src/shared/infrastructure/metrics/metrics-server.js';
+import { createAgentMetrics, decisionResult } from './agent-metrics.js';
 import { HttpRevocationSnapshotReader } from './http-snapshot-reader.js';
 import { JwksCache } from './jwks-cache.js';
 
@@ -20,6 +23,8 @@ export type RunningAgent = {
   /** Socket path, or the TCP port actually bound. */
   readonly authzAddress: string | number;
   readonly adminPort: number;
+  /** Undefined in cluster workers: the primary serves the aggregated metrics. */
+  readonly metricsPort: number | undefined;
   stop(): Promise<void>;
 };
 
@@ -52,6 +57,8 @@ export async function startAgent(
     readonly stream?: string;
     /** false in cluster workers: the primary owns the socket file and removed any leftover. */
     readonly unlinkSocket?: boolean;
+    /** Cluster worker: metrics go to the primary over IPC instead of a listener here. */
+    readonly clusterWorker?: boolean;
   } = {},
 ): Promise<RunningAgent> {
   const nowMs = overrides.nowMs ?? Date.now;
@@ -69,6 +76,20 @@ export async function startAgent(
   redis.on('error', () => undefined); // surfaced by the feed, once per outage
   await redis.connect().catch(() => undefined);
 
+  const registry = new Registry();
+  // in a cluster worker, the primary's AggregatorRegistry collects this registry over IPC;
+  // prom-client attaches the worker's IPC listener only when an AggregatorRegistry is created
+  if (overrides.clusterWorker === true) {
+    new AggregatorRegistry();
+    AggregatorRegistry.setRegistries([registry]);
+  }
+  let feedRef: RevocationFeed | undefined;
+  let jwksRef: JwksCache | undefined;
+  const metrics = createAgentMetrics(registry, {
+    feedStaleForMs: () => feedRef?.staleForMs(nowMs()) ?? Infinity,
+    jwksLoaded: () => jwksRef?.loaded ?? false,
+  });
+
   const map = new RevocationMap();
   const feed = new RevocationFeed({
     map,
@@ -81,7 +102,9 @@ export async function startAgent(
     stream: overrides.stream ?? REVOCATION_STREAM,
     logger: feedLogger,
     poll: { pruneEveryMs: AGENT_PRUNE_EVERY_MS },
+    onApplied: (lagMs) => metrics.revocationLag.observe(lagMs / 1000),
   });
+  feedRef = feed;
   const jwks = new JwksCache(
     async (): Promise<JSONWebKeySet> => {
       const response = await fetch(
@@ -95,6 +118,7 @@ export async function startAgent(
     nowMs,
     feedLogger,
   );
+  jwksRef = jwks;
   await Promise.all([jwks.start(), feed.start()]);
 
   let lastAlertMs = Number.NEGATIVE_INFINITY;
@@ -106,6 +130,8 @@ export async function startAgent(
   };
 
   const authz = createServer((req, res) => {
+    const stopTimer = metrics.checkDuration.startTimer();
+    let failedOpen = false;
     authorize(
       { authorization: req.headers.authorization, path: req.url ?? '/' },
       {
@@ -117,11 +143,22 @@ export async function startAgent(
         staleAfterMs: config.AGENT_FEED_STALE_AFTER_MS,
         failClosedPrefixes: config.AGENT_FAIL_CLOSED_PREFIXES,
         nowMs,
-        onFailOpen,
+        onFailOpen: (path) => {
+          failedOpen = true;
+          onFailOpen(path);
+        },
       },
     ).then(
-      (decision) => res.writeHead(decision.status, decision.headers).end(),
+      (decision) => {
+        stopTimer();
+        metrics.decisions.inc({
+          result: decisionResult(decision.status, failedOpen),
+        });
+        res.writeHead(decision.status, decision.headers).end();
+      },
       (error: unknown) => {
+        stopTimer();
+        metrics.decisions.inc({ result: 'error' });
         logger.error({ err: error }, 'authz check failed');
         res.writeHead(500).end();
       },
@@ -141,8 +178,13 @@ export async function startAgent(
     res.writeHead(404).end();
   });
 
+  let metricsServer: Server | undefined;
   const stop = async (): Promise<void> => {
-    await Promise.all([close(authz), close(admin)]);
+    await Promise.all([
+      close(authz),
+      close(admin),
+      ...(metricsServer ? [close(metricsServer)] : []),
+    ]);
     jwks.stop();
     await feed.stop();
     redis.disconnect();
@@ -156,6 +198,13 @@ export async function startAgent(
     // Envoy runs as another uid; the volume shared only with Envoy is the access boundary.
     if (socketPath !== undefined) chmodSync(socketPath, 0o666);
     await listen(admin, config.AGENT_ADMIN_PORT);
+    if (overrides.clusterWorker !== true)
+      metricsServer = await startMetricsServer(
+        registry,
+        config.AGENT_METRICS_PORT === 0
+          ? 'ephemeral'
+          : config.AGENT_METRICS_PORT,
+      );
   } catch (error) {
     await stop(); // release the feed, Redis and any listener already bound
     throw error;
@@ -166,5 +215,10 @@ export async function startAgent(
     'authz-agent listening',
   );
 
-  return { authzAddress, adminPort: portOf(admin), stop };
+  return {
+    authzAddress,
+    adminPort: portOf(admin),
+    metricsPort: metricsServer ? portOf(metricsServer) : undefined,
+    stop,
+  };
 }

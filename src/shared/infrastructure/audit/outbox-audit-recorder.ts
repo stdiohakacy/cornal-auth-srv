@@ -8,6 +8,7 @@ import type {
   Clock,
 } from '#src/shared/application/ports.js';
 import type { RequestContext } from '../request-context/request-context.js';
+import type { AppMetrics } from '../metrics/app-metrics.js';
 import { auditHeaders, auditTopic } from './audit-message.js';
 
 /**
@@ -23,6 +24,7 @@ export class OutboxAuditRecorder implements AuditRecorder {
     private readonly outbox: Outbox<EntityManager>,
     private readonly request: RequestContext,
     private readonly clock: Clock,
+    private readonly metrics?: AppMetrics,
   ) {}
 
   async record(entry: AuditEntry): Promise<void> {
@@ -50,6 +52,12 @@ export class OutboxAuditRecorder implements AuditRecorder {
         });
       });
       this.outbox.notify();
+      if (entry.action === 'session.login_failed') {
+        const reason = entry.metadata?.['reason'];
+        this.metrics?.loginFailures.inc({
+          reason: typeof reason === 'string' ? reason : 'unknown',
+        });
+      }
     } catch (error) {
       this.#logger.error(
         { err: error, action: entry.action },

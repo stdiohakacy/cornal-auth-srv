@@ -1,3 +1,4 @@
+import { ServiceBusyError } from '../../src/shared/domain/service-busy.error.js';
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Redis } from 'ioredis';
@@ -99,5 +100,20 @@ describe('RedisMfaChallengeStore (integration)', () => {
     expect(await redis.hdel(key, 'amr')).toBe(1);
 
     expect(await store.attempt(challengeId, 'fp')).toEqual(CHALLENGE);
+  });
+
+  it('attempt/create/consume throw ServiceBusyError when Redis is unreachable', async () => {
+    const down = createTestRedis('redis://127.0.0.1:1/0');
+    down.on('error', () => undefined);
+    const offline = new RedisMfaChallengeStore(down);
+
+    await expect(
+      offline.create({ ...CHALLENGE, fingerprint: 'fp' }),
+    ).rejects.toBeInstanceOf(ServiceBusyError);
+    await expect(offline.attempt('x', 'fp')).rejects.toBeInstanceOf(
+      ServiceBusyError,
+    );
+    await expect(offline.consume('x')).rejects.toBeInstanceOf(ServiceBusyError);
+    down.disconnect();
   });
 });

@@ -22,7 +22,10 @@ async function main(): Promise<void> {
     superviseWorkers(config.value);
     return;
   }
-  const agent = await startAgent(config.value, { unlinkSocket: !clustered });
+  const agent = await startAgent(config.value, {
+    unlinkSocket: !clustered,
+    clusterWorker: clustered,
+  });
   const shutdown = (): void => {
     void agent.stop().then(() => process.exit(0));
   };

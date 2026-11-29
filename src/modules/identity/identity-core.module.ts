@@ -1,3 +1,4 @@
+import { Gauge } from 'prom-client';
 import { AuditedEvents } from '#src/shared/infrastructure/persistence/audited-events.js';
 import { availableParallelism } from 'node:os';
 import { Module, type OnModuleInit } from '@nestjs/common';
@@ -15,7 +16,11 @@ import {
   from,
   provideClass,
 } from '#src/shared/infrastructure/di/provide-class.js';
-import { HashAdmissionGate } from '#src/shared/infrastructure/hash-admission-gate.js';
+import {
+  HASH_ADMISSION_GATE,
+  HashAdmissionGate,
+} from '#src/shared/infrastructure/hash-admission-gate.js';
+import { MetricsRegistry } from '#src/shared/infrastructure/metrics/metrics-registry.js';
 import { OutboxTopics } from '#src/shared/infrastructure/persistence/outbox-topics.js';
 import { TransactionContext } from '#src/shared/infrastructure/persistence/transaction-context.js';
 import { REDIS } from '#src/shared/infrastructure/redis/redis.module.js';
@@ -83,21 +88,42 @@ import { TypeOrmUserRepository } from './infrastructure/typeorm-user.repository.
       ONE_TIME_TOKEN_REPOSITORY,
     ),
     {
-      provide: PASSWORD_HASHER,
-      inject: [APP_CONFIG],
-      useFactory: (config: AppConfig) => {
+      provide: HASH_ADMISSION_GATE,
+      inject: [APP_CONFIG, MetricsRegistry],
+      useFactory: (config: AppConfig, registry: MetricsRegistry) => {
         const concurrency = resolveHashConcurrency(
           config,
           availableParallelism(),
         );
+        const gate = new HashAdmissionGate(concurrency, concurrency * 2);
+        new Gauge({
+          name: 'auth_hash_admission_in_flight',
+          help: 'Argon2 jobs running now (limit = HASH_MAX_CONCURRENCY)',
+          registers: [registry],
+          collect() {
+            this.set(gate.stats.running);
+          },
+        });
+        new Gauge({
+          name: 'auth_hash_admission_queued',
+          help: 'Argon2 jobs waiting for a slot; a full queue answers 503',
+          registers: [registry],
+          collect() {
+            this.set(gate.stats.queued);
+          },
+        });
+        return gate;
+      },
+    },
+    {
+      provide: PASSWORD_HASHER,
+      inject: [APP_CONFIG, HASH_ADMISSION_GATE],
+      useFactory: (config: AppConfig, gate: HashAdmissionGate) => {
         const pepper =
           config.PASSWORD_PEPPER === undefined
             ? undefined
             : Buffer.from(config.PASSWORD_PEPPER);
-        return new GatedPasswordHasher(
-          new Argon2PasswordHasher(pepper),
-          new HashAdmissionGate(concurrency, concurrency * 2),
-        );
+        return new GatedPasswordHasher(new Argon2PasswordHasher(pepper), gate);
       },
     },
     provideClass(RedisLoginAttemptCounter, [REDIS], LOGIN_ATTEMPT_COUNTER),
