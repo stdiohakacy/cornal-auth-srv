@@ -1,4 +1,5 @@
-import { Module } from '@nestjs/common';
+import { AuditedEvents } from '#src/shared/infrastructure/persistence/audited-events.js';
+import { Module, type OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { APP_CONFIG, type AppConfig } from '#src/config/env.schema.js';
 import { CLOCK, UNIT_OF_WORK } from '#src/shared/application/ports.js';
@@ -117,4 +118,11 @@ const VERIFY_DEPS = [
     DisableTotpUseCase,
   ],
 })
-export class MfaCoreModule {}
+export class MfaCoreModule implements OnModuleInit {
+  constructor(private readonly audited: AuditedEvents) {}
+
+  /** MFA on/off is audited. */
+  onModuleInit(): void {
+    this.audited.register('mfa.totp.enrolled', 'mfa.totp.disabled');
+  }
+}

@@ -13,7 +13,10 @@ export type RevokeReason =
   'logout' | 'reuse_detected' | 'user_inactive' | 'admin' | 'password_changed';
 
 export type SessionEvent =
-  | DomainEvent<'session.started', { userId: string }>
+  | DomainEvent<
+      'session.started',
+      { userId: string; orgId?: string; amr: string[] }
+    >
   | DomainEvent<'session.revoked', { userId: string; reason: RevokeReason }>
   | DomainEvent<'session.refresh_reuse_detected', { userId: string }>;
 
@@ -93,7 +96,11 @@ export class Session extends AggregateRoot<
         type: 'session.started',
         aggregateType: 'Session',
         aggregateId: session.id,
-        payload: { userId: input.userId },
+        payload: {
+          userId: input.userId,
+          ...(input.activeOrgId ? { orgId: input.activeOrgId } : {}),
+          amr: [...input.amr],
+        },
         occurredAt: input.now,
       }),
     );

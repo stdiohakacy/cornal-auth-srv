@@ -1,4 +1,9 @@
-import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
+import { createHash } from 'node:crypto';
+import type {
+  AuditRecorder,
+  Clock,
+  UnitOfWork,
+} from '#src/shared/application/ports.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import type { ServiceBusyError } from '#src/shared/domain/service-busy.error.js';
 import { Email } from '../domain/email.js';
@@ -6,7 +11,7 @@ import {
   type AccountLockedError,
   InvalidCredentialsError,
 } from '../domain/identity.errors.js';
-import type { UserId } from '../domain/user.js';
+import type { User, UserId } from '../domain/user.js';
 import { recordPasswordFailure } from './login-failures.js';
 import type {
   LoginAttemptCounter,
@@ -35,6 +40,7 @@ export class VerifyCredentialsUseCase {
     private readonly uow: UnitOfWork,
     private readonly clock: Clock,
     private readonly dummyHash: string,
+    private readonly audit: AuditRecorder,
   ) {}
 
   async execute(input: {
@@ -49,7 +55,10 @@ export class VerifyCredentialsUseCase {
 
     if (user) {
       const allowed = user.ensureCanAttemptLogin(now);
-      if (!allowed.ok) return allowed;
+      if (!allowed.ok) {
+        await this.#recordFailure(user, input.email, 'account_locked');
+        return allowed;
+      }
     }
 
     const valid = await this.hasher.verify(
@@ -66,6 +75,7 @@ export class VerifyCredentialsUseCase {
         );
         if (!recorded.ok) return recorded;
       }
+      await this.#recordFailure(user, input.email, 'invalid_credentials');
       return err(new InvalidCredentialsError());
     }
 
@@ -81,6 +91,32 @@ export class VerifyCredentialsUseCase {
       userId: user.id,
       emailVerified: user.emailVerifiedAt !== null,
       tokenVersion: user.tokenVersion,
+    });
+  }
+
+  /** Unknown emails are audited by hash: the log must not become a list of guessed addresses. */
+  #recordFailure(
+    user: User | undefined,
+    rawEmail: string,
+    reason: 'invalid_credentials' | 'account_locked',
+  ): Promise<void> {
+    const normalized = Email.create(rawEmail);
+    return this.audit.record({
+      action: 'session.login_failed',
+      outcome: 'failure',
+      subjectUserId: user?.id ?? null,
+      metadata: user
+        ? { reason }
+        : {
+            reason,
+            emailHash: createHash('sha256')
+              .update(
+                normalized.ok
+                  ? normalized.value.value
+                  : rawEmail.trim().toLowerCase(),
+              )
+              .digest('hex'),
+          },
     });
   }
 }

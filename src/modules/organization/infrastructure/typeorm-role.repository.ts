@@ -91,6 +91,7 @@ export class TypeOrmRoleRepository implements RoleRepository {
       if (isForeignKeyViolation(error)) throw new RoleInUseError(); // membership_roles ON DELETE RESTRICT
       throw error;
     }
+    this.tx.track(role); // its role_deleted event reaches the outbox
   }
 
   private async writePermissionDiff(

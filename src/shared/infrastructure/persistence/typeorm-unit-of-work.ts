@@ -1,9 +1,12 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUIDv7 } from 'node:crypto';
 import { Outbox } from '@nestjs/outbox';
 import { DataSource, type EntityManager } from 'typeorm';
 import type { UnitOfWork } from '#src/shared/application/ports.js';
 import type { Err, Result } from '#src/shared/domain/result.js';
+import { auditHeaders, auditTopic } from '../audit/audit-message.js';
 import { RequestContext } from '../request-context/request-context.js';
+import { AuditedEvents } from './audited-events.js';
 import { OutboxTopics } from './outbox-topics.js';
 import { TransactionContext } from './transaction-context.js';
 
@@ -23,6 +26,7 @@ export class TypeOrmUnitOfWork implements UnitOfWork {
     private readonly outbox: Outbox<EntityManager>,
     private readonly request: RequestContext,
     private readonly topics: OutboxTopics,
+    private readonly audited: AuditedEvents,
   ) {}
 
   async run<T, E>(work: () => Promise<Result<T, E>>): Promise<Result<T, E>> {
@@ -51,25 +55,42 @@ export class TypeOrmUnitOfWork implements UnitOfWork {
     }
   }
 
-  /** Writes the tracked aggregates' published events to the outbox inside the same transaction. */
+  /**
+   * Writes the tracked aggregates' events to the outbox inside the same transaction: one local
+   * message per published event (keyed by aggregate, ordered), plus one `audit.<type>` copy per
+   * audited event (no key, so it never holds back the aggregate's queue; its id becomes the
+   * audit_logs id).
+   */
   private async flushEvents(manager: EntityManager): Promise<void> {
-    const events = [...(this.tx.active?.tracked ?? [])]
-      .flatMap((aggregate) => aggregate.pullEvents())
-      .filter((event) => this.topics.isPublished(event.type));
-    if (events.length === 0) return;
-    const meta = this.request.current();
-    await this.outbox.add(
-      manager,
-      events.map((event) => ({
-        id: event.id,
-        topic: event.type,
-        key: event.aggregateId,
-        payload: event,
-        headers: {
-          ...(meta ? { 'x-request-id': meta.requestId } : {}),
-          ...(meta?.actorId ? { 'x-actor-id': meta.actorId } : {}),
-        },
-      })),
+    const events = [...(this.tx.active?.tracked ?? [])].flatMap((aggregate) =>
+      aggregate.pullEvents(),
     );
+    const headers = auditHeaders(this.request.current());
+    const messages = events.flatMap((event) => [
+      ...(this.topics.isPublished(event.type)
+        ? [
+            {
+              id: event.id,
+              topic: event.type,
+              key: event.aggregateId,
+              payload: event,
+              headers,
+            },
+          ]
+        : []),
+      ...(this.audited.isAudited(event.type)
+        ? [
+            {
+              id: randomUUIDv7(),
+              topic: auditTopic(event.type),
+              key: null,
+              payload: event,
+              headers,
+            },
+          ]
+        : []),
+    ]);
+    if (messages.length === 0) return;
+    await this.outbox.add(manager, messages);
   }
 }

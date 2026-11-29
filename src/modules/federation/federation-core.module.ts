@@ -1,7 +1,12 @@
-import { Module } from '@nestjs/common';
+import { AuditedEvents } from '#src/shared/infrastructure/persistence/audited-events.js';
+import { Module, type OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { APP_CONFIG, type AppConfig } from '#src/config/env.schema.js';
-import { CLOCK, UNIT_OF_WORK } from '#src/shared/application/ports.js';
+import {
+  AUDIT_RECORDER,
+  CLOCK,
+  UNIT_OF_WORK,
+} from '#src/shared/application/ports.js';
 import { provideClass } from '#src/shared/infrastructure/di/provide-class.js';
 import { TransactionContext } from '#src/shared/infrastructure/persistence/transaction-context.js';
 import { REDIS } from '#src/shared/infrastructure/redis/redis.module.js';
@@ -94,6 +99,7 @@ import { TypeOrmFederatedIdentityRepository } from './infrastructure/typeorm-fed
       SESSION_STARTER,
       UNIT_OF_WORK,
       CLOCK,
+      AUDIT_RECORDER,
     ]),
     provideClass(ListIdentitiesUseCase, [
       FEDERATED_IDENTITY_REPOSITORY,
@@ -113,4 +119,14 @@ import { TypeOrmFederatedIdentityRepository } from './infrastructure/typeorm-fed
     UnlinkIdentityUseCase,
   ],
 })
-export class FederationCoreModule {}
+export class FederationCoreModule implements OnModuleInit {
+  constructor(private readonly audited: AuditedEvents) {}
+
+  /** Account linking is audited. */
+  onModuleInit(): void {
+    this.audited.register(
+      'federation.identity.linked',
+      'federation.identity.unlinked',
+    );
+  }
+}

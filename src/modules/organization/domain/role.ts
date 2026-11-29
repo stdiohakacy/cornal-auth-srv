@@ -1,5 +1,9 @@
 import type { Permission } from '#src/contracts/permissions.js';
 import { AggregateRoot } from '#src/shared/domain/aggregate-root.js';
+import {
+  createEvent,
+  type DomainEvent,
+} from '#src/shared/domain/domain-event.js';
 import { newId } from '#src/shared/domain/id.js';
 import { WatchedList } from '#src/shared/domain/watched-list.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
@@ -41,8 +45,18 @@ export type RoleProps = {
   createdAt: Date;
 };
 
+export type RoleEvent =
+  | DomainEvent<
+      'organization.role_created' | 'organization.role_deleted',
+      { orgId: string; roleId: string; key: string }
+    >
+  | DomainEvent<
+      'organization.role_updated',
+      { orgId: string; roleId: string; name: string; permissions: string[] }
+    >;
+
 /** A custom role of one organization (system roles are code-defined and never loaded as Role). */
-export class Role extends AggregateRoot<RoleId, RoleProps> {
+export class Role extends AggregateRoot<RoleId, RoleProps, RoleEvent> {
   private constructor(id: RoleId, props: RoleProps, version: number) {
     super(id, props, version);
   }
@@ -56,7 +70,7 @@ export class Role extends AggregateRoot<RoleId, RoleProps> {
   }): Role {
     const permissions = new PermissionSet([]);
     for (const code of input.permissions) permissions.add(code);
-    return new Role(
+    const role = new Role(
       newId<'Role'>(),
       {
         orgId: input.orgId,
@@ -67,6 +81,8 @@ export class Role extends AggregateRoot<RoleId, RoleProps> {
       },
       0,
     );
+    role.#raiseLifecycle('organization.role_created', input.now);
+    return role;
   }
 
   static reconstitute(id: RoleId, props: RoleProps, version: number): Role {
@@ -84,6 +100,58 @@ export class Role extends AggregateRoot<RoleId, RoleProps> {
   }
   get permissions(): PermissionSet {
     return this.props.permissions;
+  }
+
+  /** One `role_updated` event when the name or the permissions actually changed. */
+  update(input: { name?: string; permissions?: readonly Permission[] }): {
+    changed: boolean;
+    permissionsChanged: boolean;
+  } {
+    const renamed = input.name !== undefined && input.name !== this.props.name;
+    if (input.name !== undefined) this.rename(input.name);
+    const permissionsChanged = input.permissions
+      ? this.setPermissions(input.permissions)
+      : false;
+    const changed = renamed || permissionsChanged;
+    if (changed)
+      this.raise(
+        createEvent({
+          type: 'organization.role_updated',
+          aggregateType: 'Role',
+          aggregateId: this.id,
+          payload: {
+            orgId: this.props.orgId,
+            roleId: this.id,
+            name: this.props.name,
+            permissions: [...this.props.permissions.items],
+          },
+        }),
+      );
+    return { changed, permissionsChanged };
+  }
+
+  /** The repository deletes the row (refused while assigned); the event records it. */
+  remove(): void {
+    this.#raiseLifecycle('organization.role_deleted');
+  }
+
+  #raiseLifecycle(
+    type: 'organization.role_created' | 'organization.role_deleted',
+    now?: Date,
+  ): void {
+    this.raise(
+      createEvent({
+        type,
+        aggregateType: 'Role',
+        aggregateId: this.id,
+        payload: {
+          orgId: this.props.orgId,
+          roleId: this.id,
+          key: this.props.key.value,
+        },
+        ...(now ? { occurredAt: now } : {}),
+      }),
+    );
   }
 
   rename(name: string): void {

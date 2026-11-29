@@ -48,6 +48,7 @@ export class TypeOrmMembershipRepository implements MembershipRepository {
       ]);
     if (affected !== 1)
       throw new ConcurrencyConflictError('Membership', membership.id);
+    this.tx.track(membership); // its member_removed event reaches the outbox
   }
 
   private async findOne(

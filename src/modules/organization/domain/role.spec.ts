@@ -69,3 +69,60 @@ describe('Role', () => {
     expect(role.key.value).toBe('billing_viewer');
   });
 });
+
+describe('Role audit events', () => {
+  const created = () =>
+    Role.create({
+      orgId: 'org-1',
+      key: viewerKey(),
+      name: 'Viewer',
+      permissions: ['org:read'],
+      now,
+    });
+
+  it('create raises role_created', () => {
+    expect(created().pendingEvents).toMatchObject([
+      {
+        type: 'organization.role_created',
+        occurredAt: now.toISOString(),
+        payload: { orgId: 'org-1', key: 'billing_viewer' },
+      },
+    ]);
+  });
+
+  it('update raises one role_updated when anything changed, none otherwise', () => {
+    const role = created();
+    role.pullEvents();
+
+    expect(role.update({ name: 'Viewer', permissions: ['org:read'] })).toEqual({
+      changed: false,
+      permissionsChanged: false,
+    });
+    expect(role.pendingEvents).toEqual([]);
+    expect(
+      role.update({ name: 'Billing', permissions: ['member:read'] }),
+    ).toEqual({ changed: true, permissionsChanged: true });
+    expect(role.pendingEvents).toMatchObject([
+      {
+        type: 'organization.role_updated',
+        payload: {
+          orgId: 'org-1',
+          roleId: role.id,
+          name: 'Billing',
+          permissions: ['member:read'],
+        },
+      },
+    ]);
+  });
+
+  it('remove raises role_deleted', () => {
+    const role = created();
+    role.pullEvents();
+
+    role.remove();
+
+    expect(role.pendingEvents.map((e) => e.type)).toEqual([
+      'organization.role_deleted',
+    ]);
+  });
+});

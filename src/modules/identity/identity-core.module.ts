@@ -1,9 +1,11 @@
+import { AuditedEvents } from '#src/shared/infrastructure/persistence/audited-events.js';
 import { availableParallelism } from 'node:os';
 import { Module, type OnModuleInit } from '@nestjs/common';
 import { Mailer } from '@nestjs/mail';
 import { DataSource } from 'typeorm';
 import { APP_CONFIG, type AppConfig } from '#src/config/env.schema.js';
 import {
+  AUDIT_RECORDER,
   CLOCK,
   REVOCATION_ISSUER,
   UNIT_OF_WORK,
@@ -147,6 +149,7 @@ import { TypeOrmUserRepository } from './infrastructure/typeorm-user.repository.
       UNIT_OF_WORK,
       CLOCK,
       fixed(DUMMY_PASSWORD_HASH),
+      AUDIT_RECORDER,
     ]),
     provideClass(GetUserAuthStateUseCase, [USER_REPOSITORY, CLOCK]),
     provideClass(GetUserEmailsUseCase, [USER_REPOSITORY]),
@@ -249,7 +252,10 @@ import { TypeOrmUserRepository } from './infrastructure/typeorm-user.repository.
   ],
 })
 export class IdentityCoreModule implements OnModuleInit {
-  constructor(private readonly topics: OutboxTopics) {}
+  constructor(
+    private readonly topics: OutboxTopics,
+    private readonly audited: AuditedEvents,
+  ) {}
 
   /** Topics with a consumer in IdentityWorkerModule (see OutboxTopics for why this list exists). */
   onModuleInit(): void {
@@ -260,6 +266,10 @@ export class IdentityCoreModule implements OnModuleInit {
       'identity.user.password_changed',
       // published by federation, consumed here (login-method-linked notice)
       'federation.identity.linked',
+    );
+    this.audited.register(
+      'identity.user.password_changed',
+      'identity.user.locked',
     );
   }
 }

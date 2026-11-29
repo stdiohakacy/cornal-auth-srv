@@ -1,12 +1,24 @@
 import { Global, Inject, Module, type OnModuleInit } from '@nestjs/common';
-import { OutboxModule, OutboxStorage } from '@nestjs/outbox';
+import { Outbox, OutboxModule, OutboxStorage } from '@nestjs/outbox';
 import { fromTypeOrm, PostgresOutboxStore } from '@nestjs/outbox/postgres';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import { APP_CONFIG, type AppConfig } from '#src/config/env.schema.js';
 import { ReadinessRegistry } from '#src/health/readiness.registry.js';
-import { UNIT_OF_WORK } from '#src/shared/application/ports.js';
+import {
+  AUDIT_RECORDER,
+  type AuditRecorder,
+  UNIT_OF_WORK,
+} from '#src/shared/application/ports.js';
 import { OUTBOX_RETRY, OutboxDeadLetterAlerts } from './outbox-policy.js';
+import { routeOf } from '../audit/audit-message.js';
+import { OutboxAuditRecorder } from '../audit/outbox-audit-recorder.js';
+import { systemClock } from '../clock.module.js';
+import { RequestContext } from '../request-context/request-context.js';
+import { JetStreamTransport } from '../nats/jetstream.transport.js';
+import { NatsClient } from '../nats/nats-client.js';
+import { NatsModule } from '../nats/nats.module.js';
+import { AuditedEvents } from './audited-events.js';
 import { OutboxTopics } from './outbox-topics.js';
 import { TransactionContext } from './transaction-context.js';
 import { TypeOrmUnitOfWork } from './typeorm-unit-of-work.js';
@@ -30,17 +42,32 @@ import { TypeOrmUnitOfWork } from './typeorm-unit-of-work.js';
         extra: { max: config.DB_POOL_MAX },
       }),
     }),
+    NatsModule,
     OutboxModule.forRootAsync({
-      inject: [APP_CONFIG],
-      useFactory: (config: AppConfig) => ({
+      inject: [APP_CONFIG, NatsClient],
+      useFactory: (config: AppConfig, nats: NatsClient) => ({
         relay: { enabled: config.OUTBOX_RELAY_ENABLED, pollInterval: '250ms' },
         retry: OUTBOX_RETRY,
+        // audit.* → NATS JetStream (audit writer); everything else → @OnOutboxMessage handlers
+        transports: { nats: new JetStreamTransport(nats) },
+        route: routeOf,
       }),
     }),
   ],
   providers: [
     { provide: TransactionContext, useValue: new TransactionContext() },
     { provide: OutboxTopics, useValue: new OutboxTopics() },
+    { provide: AuditedEvents, useValue: new AuditedEvents() },
+    {
+      provide: AUDIT_RECORDER,
+      inject: [DataSource, Outbox, RequestContext],
+      useFactory: (
+        dataSource: DataSource,
+        outbox: Outbox<EntityManager>,
+        request: RequestContext,
+      ): AuditRecorder =>
+        new OutboxAuditRecorder(dataSource, outbox, request, systemClock),
+    },
     { provide: UNIT_OF_WORK, useClass: TypeOrmUnitOfWork },
     OutboxDeadLetterAlerts,
     {
@@ -53,7 +80,13 @@ import { TypeOrmUnitOfWork } from './typeorm-unit-of-work.js';
         ),
     },
   ],
-  exports: [TransactionContext, UNIT_OF_WORK, OutboxTopics],
+  exports: [
+    TransactionContext,
+    UNIT_OF_WORK,
+    OutboxTopics,
+    AuditedEvents,
+    AUDIT_RECORDER,
+  ],
 })
 export class PersistenceModule implements OnModuleInit {
   constructor(

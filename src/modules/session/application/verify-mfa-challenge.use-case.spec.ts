@@ -1,3 +1,4 @@
+import { RecordingAuditRecorder } from '#src/shared/application/audit.test-support.js';
 import { deviceFingerprint } from './ports.js';
 import {
   clockAt,
@@ -26,6 +27,7 @@ async function setup(amr: readonly string[] = ['pwd']) {
   const sessions = new InMemorySessionRepository();
   const tokens = fakeAccessTokens();
   const orgs = new FakeOrgContexts();
+  const audit = new RecordingAuditRecorder();
   const useCase = new VerifyMfaChallengeUseCase(
     challenges,
     authState,
@@ -37,6 +39,7 @@ async function setup(amr: readonly string[] = ['pwd']) {
     passthroughUow,
     clockAt(NOW),
     TTL,
+    audit,
   );
   const { challengeId } = await challenges.create({
     userId: 'u1',
@@ -64,6 +67,7 @@ async function setup(amr: readonly string[] = ['pwd']) {
     orgs,
     challengeId,
     verify,
+    audit,
   };
 }
 
@@ -122,6 +126,29 @@ describe('VerifyMfaChallengeUseCase', () => {
       error: { code: 'MFA.CHALLENGE_INVALID' },
     });
     expect(t.sessions.rows.size).toBe(0);
+  });
+
+  it('a wrong code records login_failed mfa_invalid_code for the challenge user', async () => {
+    const t = await setup();
+
+    await t.verify({ code: '000000' });
+
+    expect(t.audit.entries).toEqual([
+      {
+        action: 'session.login_failed',
+        outcome: 'failure',
+        subjectUserId: 'u1',
+        metadata: { reason: 'mfa_invalid_code' },
+      },
+    ]);
+  });
+
+  it('a successful verify records nothing', async () => {
+    const t = await setup();
+
+    await t.verify({ code: '123456' });
+
+    expect(t.audit.entries).toEqual([]);
   });
 
   it('does not consume the challenge on a wrong code', async () => {

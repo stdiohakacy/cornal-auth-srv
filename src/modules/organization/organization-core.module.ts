@@ -1,3 +1,4 @@
+import { AuditedEvents } from '#src/shared/infrastructure/persistence/audited-events.js';
 import { Module, type OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
@@ -202,10 +203,24 @@ import { TypeOrmRoleRepository } from './infrastructure/typeorm-role.repository.
   ],
 })
 export class OrganizationCoreModule implements OnModuleInit {
-  constructor(private readonly topics: OutboxTopics) {}
+  constructor(
+    private readonly topics: OutboxTopics,
+    private readonly audited: AuditedEvents,
+  ) {}
 
   /** Topic with a consumer in OrganizationWorkerModule (see OutboxTopics). */
   onModuleInit(): void {
     this.topics.register('organization.invitation.created');
+    this.audited.register(
+      'organization.member_added',
+      'organization.member_roles_changed',
+      'organization.member_suspended',
+      'organization.member_reactivated',
+      'organization.member_removed',
+      'organization.role_created',
+      'organization.role_updated',
+      'organization.role_deleted',
+      'organization.settings_changed',
+    );
   }
 }

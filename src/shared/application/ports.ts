@@ -31,6 +31,26 @@ export interface Clock {
   now(): Date;
 }
 
+/** An audit entry for something no aggregate records (a failed login). */
+export type AuditEntry = {
+  readonly action: string;
+  readonly outcome: 'success' | 'failure';
+  readonly subjectUserId?: string | null;
+  readonly orgId?: string | null;
+  readonly metadata?: Readonly<
+    Record<string, string | number | boolean | null>
+  >;
+};
+
+export const AUDIT_RECORDER = Symbol('AUDIT_RECORDER');
+/**
+ * Writes an audit message straight to the outbox (its own short write, outside any transaction).
+ * Never throws: an answer to the user must not depend on audit storage.
+ */
+export interface AuditRecorder {
+  record(entry: AuditEntry): Promise<void>;
+}
+
 export const REVOCATION_ISSUER = Symbol('REVOCATION_ISSUER');
 /**
  * Records a version-based revocation and its `revocation.issued` outbox message. Call it inside

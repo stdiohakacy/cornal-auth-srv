@@ -10,10 +10,21 @@ export type MembershipId = Id<'Membership'>;
 export type RoleId = Id<'Role'>;
 export type MembershipStatus = 'invited' | 'active' | 'suspended';
 
-export type MembershipEvent = DomainEvent<
-  'organization.member_added',
-  { orgId: string; userId: string }
->;
+type MemberRef = { orgId: string; userId: string };
+
+/** Audited (no local consumer): who joined, changed roles, was suspended, reactivated, removed. */
+export type MembershipEvent =
+  | DomainEvent<
+      | 'organization.member_added'
+      | 'organization.member_suspended'
+      | 'organization.member_reactivated'
+      | 'organization.member_removed',
+      MemberRef
+    >
+  | DomainEvent<
+      'organization.member_roles_changed',
+      MemberRef & { roleIds: string[] }
+    >;
 
 /** Role assignments tracked as a diff, so the repository writes only added/removed rows. */
 export class RoleSet extends WatchedList<RoleId> {
@@ -150,8 +161,23 @@ export class Membership extends AggregateRoot<
     for (const id of toRemove) this.props.roles.remove(id);
     for (const id of toAdd) this.props.roles.add(id);
     const changed = toRemove.length + toAdd.length > 0;
-    if (changed) this.props.authzVersion += 1;
+    if (changed) {
+      this.props.authzVersion += 1;
+      this.raise(
+        createEvent({
+          type: 'organization.member_roles_changed',
+          aggregateType: 'Membership',
+          aggregateId: this.id,
+          payload: { ...this.#ref(), roleIds: [...this.props.roles.items] },
+        }),
+      );
+    }
     return changed;
+  }
+
+  /** The repository deletes the row; the event (audit) records who left which org. */
+  remove(): void {
+    this.#raiseMember('organization.member_removed');
   }
 
   suspend(): boolean {
@@ -166,6 +192,31 @@ export class Membership extends AggregateRoot<
     if (this.props.status === status) return false;
     this.props.status = status;
     this.props.authzVersion += 1;
+    this.#raiseMember(
+      status === 'suspended'
+        ? 'organization.member_suspended'
+        : 'organization.member_reactivated',
+    );
     return true;
+  }
+
+  #ref(): MemberRef {
+    return { orgId: this.props.orgId, userId: this.props.userId };
+  }
+
+  #raiseMember(
+    type:
+      | 'organization.member_suspended'
+      | 'organization.member_reactivated'
+      | 'organization.member_removed',
+  ): void {
+    this.raise(
+      createEvent({
+        type,
+        aggregateType: 'Membership',
+        aggregateId: this.id,
+        payload: this.#ref(),
+      }),
+    );
   }
 }

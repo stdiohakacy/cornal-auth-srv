@@ -76,6 +76,7 @@ export class RemoveMemberUseCase {
         minVersion: null,
         reason: 'member_removed',
       });
+      member.remove();
       await this.memberships.delete(member);
       return ok(undefined);
     });

@@ -9,10 +9,12 @@ import type { Slug } from './slug.js';
 export type OrganizationId = Id<'Organization'>;
 export type OrganizationStatus = 'active' | 'suspended';
 
-export type OrganizationEvent = DomainEvent<
-  'organization.created',
-  { slug: string }
->;
+export type OrganizationEvent =
+  | DomainEvent<'organization.created', { slug: string }>
+  | DomainEvent<
+      'organization.settings_changed',
+      { orgId: string; mfaRequired: boolean }
+    >;
 
 export type OrganizationProps = {
   slug: Slug;
@@ -84,6 +86,14 @@ export class Organization extends AggregateRoot<
     if (this.props.mfaRequired === required) return false;
     this.props.mfaRequired = required;
     if (required) this.bumpAuthzEpoch();
+    this.raise(
+      createEvent({
+        type: 'organization.settings_changed',
+        aggregateType: 'Organization',
+        aggregateId: this.id,
+        payload: { orgId: this.id, mfaRequired: required },
+      }),
+    );
     return true;
   }
 

@@ -9,6 +9,8 @@ import {
 } from '../../src/modules/identity/application/ports.js';
 import { IdentityHttpModule } from '../../src/modules/identity/identity-http.module.js';
 import { IdentityWorkerModule } from '../../src/modules/identity/identity-worker.module.js';
+import { WriteAuditBatchUseCase } from '../../src/modules/audit/application/write-audit-batch.use-case.js';
+import { AuditWorkerModule } from '../../src/modules/audit/audit-worker.module.js';
 import { FederationHttpModule } from '../../src/modules/federation/federation-http.module.js';
 import {
   base32Decode,
@@ -80,6 +82,7 @@ describe('Google OIDC (e2e)', () => {
           SessionHttpModule,
           FederationHttpModule,
           IdentityWorkerModule,
+          AuditWorkerModule,
         ],
         providers: [
           {
@@ -271,6 +274,24 @@ describe('Google OIDC (e2e)', () => {
       .set(auth(passwordToken))
       .expect(204);
     expect(await identityRows(sub)).toHaveLength(0);
+
+    // account linking is audited once per change
+    const writer = app.get(WriteAuditBatchUseCase);
+    for (let i = 0; i < 30; i += 1) {
+      await relay();
+      if ((await writer.execute()).fetched === 0) break;
+    }
+    const audited: { action: string; n: number }[] = await app
+      .get(DataSource)
+      .query(
+        `SELECT action, count(*)::int AS n FROM audit_logs
+          WHERE subject_user_id = $1 AND action LIKE 'federation.%' GROUP BY action ORDER BY action`,
+        [decodeJwt(passwordToken)['sub']],
+      );
+    expect(audited).toEqual([
+      { action: 'federation.identity.linked', n: 1 },
+      { action: 'federation.identity.unlinked', n: 1 },
+    ]);
   });
 
   it('matching email, local unverified → ACCOUNT_EXISTS, no link', async () => {

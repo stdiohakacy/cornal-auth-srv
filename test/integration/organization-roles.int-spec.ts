@@ -26,6 +26,7 @@ import {
 } from '../../src/shared/application/ports.js';
 import { ConcurrencyConflictError } from '../../src/shared/domain/concurrency-conflict.error.js';
 import { ok } from '../../src/shared/domain/result.js';
+import { AuditedEvents } from '../../src/shared/infrastructure/persistence/audited-events.js';
 import { TransactionContext } from '../../src/shared/infrastructure/persistence/transaction-context.js';
 import { createPersistenceApp } from './support/persistence-app.js';
 
@@ -261,5 +262,47 @@ describe('organization roles & member management persistence (integration)', () 
     if (!fresh) throw new Error('missing');
     await inTx(() => memberships.delete(fresh));
     expect(await memberships.findById(m.id)).toBeUndefined();
+  });
+
+  it('deleting a membership / role flushes member_removed / role_deleted to the outbox', async () => {
+    moduleRef
+      .get(AuditedEvents)
+      .register('organization.member_removed', 'organization.role_deleted');
+    const { org } = await newOrg();
+    const m = Membership.createMember({
+      orgId: org.id,
+      userId: await newUser(),
+      roleIds: [system.member as RoleId],
+      now,
+    });
+    const role = Role.create({
+      orgId: org.id,
+      key: key('flushed'),
+      name: 'Flushed',
+      permissions: ['org:read'],
+      now,
+    });
+    await inTx(async () => {
+      await memberships.save(m);
+      await roleRepo.save(role);
+    });
+    const loaded = await memberships.findById(m.id);
+    if (!loaded) throw new Error('missing');
+
+    loaded.remove();
+    role.remove();
+    await inTx(async () => {
+      await memberships.delete(loaded);
+      await roleRepo.delete(role);
+    });
+
+    const topics: { topic: string }[] = await db.query(
+      `SELECT topic FROM nest_outbox.messages WHERE payload->>'aggregateId' = ANY($1)`,
+      [[m.id, role.id]],
+    );
+    expect(topics.map((t) => t.topic).sort()).toEqual([
+      'audit.organization.member_removed',
+      'audit.organization.role_deleted',
+    ]);
   });
 });

@@ -15,6 +15,7 @@ export function buildTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     REDIS_URL: 'redis://localhost:6379',
     NATS_URL: 'nats://localhost:4222',
     OUTBOX_RELAY_ENABLED: 'false',
+    AUDIT_WRITER_ENABLED: 'false',
     PASSWORD_BREACH_CHECK: 'false',
   });
   if (!parsed.ok) throw new Error(`Invalid test config:\n${parsed.error}`);

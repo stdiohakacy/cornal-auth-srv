@@ -1,5 +1,9 @@
 import { timingSafeEqual } from 'node:crypto';
-import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
+import type {
+  AuditRecorder,
+  Clock,
+  UnitOfWork,
+} from '#src/shared/application/ports.js';
 import type { DomainError } from '#src/shared/domain/domain-error.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import { FederatedIdentity } from '../domain/federated-identity.js';
@@ -55,6 +59,7 @@ export class CompleteGoogleAuthorizationUseCase {
     private readonly sessions: SessionStarter,
     private readonly uow: UnitOfWork,
     private readonly clock: Clock,
+    private readonly audit: AuditRecorder,
   ) {}
 
   async execute(
@@ -78,19 +83,36 @@ export class CompleteGoogleAuthorizationUseCase {
       !sameHash(this.secrets.hash(input.binding), pending.bindingHash)
     )
       return err(new OidcStateInvalidError());
-    if (input.providerError !== undefined || input.code === undefined)
-      return err(new FederatedAuthenticationFailedError());
+    const login = pending.intent.kind === 'login';
+    if (input.providerError !== undefined || input.code === undefined) {
+      const failed = new FederatedAuthenticationFailedError();
+      return login ? this.#fail(failed, null) : err(failed);
+    }
 
     const profile = await this.provider.exchange({
       code: input.code,
       codeVerifier: pending.codeVerifier,
       nonce: pending.nonce,
     });
-    if (!profile.ok) return profile;
+    if (!profile.ok) return login ? this.#fail(profile.error, null) : profile;
 
     return pending.intent.kind === 'login'
       ? this.#signIn(profile.value, input)
       : this.#link(pending.intent.userId, profile.value);
+  }
+
+  /** A failed Google sign-in is a failed login (audit); a failed link from settings is not. */
+  async #fail(
+    error: DomainError,
+    userId: string | null,
+  ): Promise<Result<CompletedAuthorization, DomainError>> {
+    await this.audit.record({
+      action: 'session.login_failed',
+      outcome: 'failure',
+      subjectUserId: userId,
+      metadata: { reason: 'federated', code: error.code },
+    });
+    return err(error);
   }
 
   async #signIn(
@@ -105,7 +127,10 @@ export class CompleteGoogleAuthorizationUseCase {
     if (known) {
       const account = await this.accounts.find({ userId: known.userId });
       if (!account?.canAuthenticate)
-        return err(new FederatedAuthenticationFailedError());
+        return this.#fail(
+          new FederatedAuthenticationFailedError(),
+          known.userId,
+        );
       known.recordSignIn({ ...profile, now });
       await this.uow.run(async () => {
         await this.identities.save(known);
@@ -120,16 +145,21 @@ export class CompleteGoogleAuthorizationUseCase {
         : await this.accounts.find({ email: profile.email });
     if (match) {
       if (!profile.emailVerified || !match.emailVerified)
-        return err(new FederatedAccountExistsError());
+        return this.#fail(new FederatedAccountExistsError(), match.userId);
       if (!match.canAuthenticate)
-        return err(new FederatedAuthenticationFailedError());
+        return this.#fail(
+          new FederatedAuthenticationFailedError(),
+          match.userId,
+        );
       const linked = await this.#insert(match.userId, profile, true);
-      return linked.ok ? this.#start(match, client) : linked;
+      return linked.ok
+        ? this.#start(match, client)
+        : this.#fail(linked.error, match.userId);
     }
 
     const email = profile.email;
     if (email === null || !profile.emailVerified)
-      return err(new FederatedEmailUnverifiedError());
+      return this.#fail(new FederatedEmailUnverifiedError(), null);
     const created = await this.#guard(() =>
       this.uow.run(async () => {
         const user = await this.accounts.registerFederated(email);
@@ -140,7 +170,8 @@ export class CompleteGoogleAuthorizationUseCase {
         return ok(user.value);
       }),
     );
-    if (!created.ok) return err(new FederatedAuthenticationFailedError());
+    if (!created.ok)
+      return this.#fail(new FederatedAuthenticationFailedError(), null);
     return this.#start(created.value, client);
   }
 

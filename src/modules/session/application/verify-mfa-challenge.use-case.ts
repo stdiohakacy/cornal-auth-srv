@@ -1,4 +1,9 @@
-import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
+import type {
+  AuditRecorder,
+  Clock,
+  UnitOfWork,
+} from '#src/shared/application/ports.js';
+import { MfaErrorCode } from '#src/contracts/error-codes.js';
 import type { DomainError } from '#src/shared/domain/domain-error.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import { MfaChallengeInvalidError } from '../domain/session.errors.js';
@@ -35,6 +40,7 @@ export class VerifyMfaChallengeUseCase {
     private readonly uow: UnitOfWork,
     private readonly clock: Clock,
     private readonly ttl: SessionTtl,
+    private readonly audit: AuditRecorder,
   ) {}
 
   async execute(
@@ -70,7 +76,16 @@ export class VerifyMfaChallengeUseCase {
         ? { userId: challenge.userId, code: input.code }
         : { userId: challenge.userId, recoveryCode: input.recoveryCode },
     );
-    if (!proof.ok) return proof;
+    if (!proof.ok) {
+      if (proof.error.code === MfaErrorCode.InvalidCode)
+        await this.audit.record({
+          action: 'session.login_failed',
+          outcome: 'failure',
+          subjectUserId: challenge.userId,
+          metadata: { reason: 'mfa_invalid_code' },
+        });
+      return proof;
+    }
     await this.challenges.consume(input.challengeId);
 
     return ok(
