@@ -87,6 +87,12 @@ export const FederationErrorCode = {
 export type FederationErrorCode =
   (typeof FederationErrorCode)[keyof typeof FederationErrorCode];
 
+export const AuditErrorCode = {
+  InvalidCursor: 'AUDIT.INVALID_CURSOR',
+} as const;
+export type AuditErrorCode =
+  (typeof AuditErrorCode)[keyof typeof AuditErrorCode];
+
 export type ErrorCode =
   | CommonErrorCode
   | IdentityErrorCode
@@ -94,4 +100,5 @@ export type ErrorCode =
   | OrgErrorCode
   | AccessErrorCode
   | MfaErrorCode
-  | FederationErrorCode;
+  | FederationErrorCode
+  | AuditErrorCode;

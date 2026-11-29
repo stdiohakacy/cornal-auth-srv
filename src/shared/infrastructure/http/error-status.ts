@@ -54,6 +54,7 @@ export const ERROR_STATUS = {
   'FEDERATION.REAUTH_REQUIRED': HttpStatus.FORBIDDEN,
   'FEDERATION.LAST_LOGIN_METHOD': HttpStatus.CONFLICT,
   'FEDERATION.IDENTITY_NOT_FOUND': HttpStatus.NOT_FOUND,
+  'AUDIT.INVALID_CURSOR': HttpStatus.BAD_REQUEST,
 } as const satisfies Record<ErrorCode, HttpStatus>;
 
 export const isErrorCode = (code: string): code is ErrorCode =>

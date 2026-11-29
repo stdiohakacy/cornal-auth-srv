@@ -2,6 +2,7 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AppConfigModule } from './config/app-config.module.js';
 import type { AppConfig, AppRole } from './config/env.schema.js';
+import { AuditApiModule } from './modules/audit/audit-api.module.js';
 import { AuditWorkerModule } from './modules/audit/audit-worker.module.js';
 import { FederationApiModule } from './modules/federation/federation-api.module.js';
 import { FederationHttpModule } from './modules/federation/federation-http.module.js';
@@ -47,6 +48,7 @@ function roleModules(role: AppRole) {
         RevocationApiModule,
         MfaApiModule,
         FederationApiModule,
+        AuditApiModule,
       ];
     case 'worker':
       return [
