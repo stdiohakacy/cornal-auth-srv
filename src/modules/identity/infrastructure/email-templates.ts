@@ -18,6 +18,11 @@ type Copy = {
 
 type Data = EmailMessage['data'];
 
+const PROVIDER_NAMES: Readonly<Record<string, string>> = { google: 'Google' };
+const providerName = (data: Data): string =>
+  (data.provider !== undefined ? PROVIDER_NAMES[data.provider] : undefined) ??
+  'A new';
+
 const DURATION = new Intl.DurationFormat('en', { style: 'long' });
 
 /** Minutes below an hour, hours up to two days, days beyond (24 h reads "24 hours"). */
@@ -68,6 +73,14 @@ const COPY: Record<EmailMessage['template'], (data: Data) => Copy> = {
     action: 'Sign in',
     footer:
       'If you did not do this, reset your password immediately and contact support.',
+  }),
+  'login-method-linked': (data) => ({
+    subject: 'A sign-in method was added to your account',
+    heading: 'New sign-in method',
+    body: `${providerName(data)} sign-in was just linked to your Cornal account. You can now sign in with it.`,
+    action: 'Sign in',
+    footer:
+      'If you did not do this, unlink it from your account settings, reset your password and contact support.',
   }),
   'org-invitation': (data) => ({
     subject: `You are invited to join ${orgOr(data, 'an organization')} on Cornal`,

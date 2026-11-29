@@ -17,7 +17,7 @@ import { VerifyMfaChallengeUseCase } from './verify-mfa-challenge.use-case.js';
 
 const UA = 'Mozilla/5.0';
 
-async function setup() {
+async function setup(amr: readonly string[] = ['pwd']) {
   const challenges = new InMemoryMfaChallenges();
   const authState = new FakeAuthState();
   authState.states.set('u1', { tokenVersion: 4, canAuthenticate: true });
@@ -41,6 +41,7 @@ async function setup() {
   const { challengeId } = await challenges.create({
     userId: 'u1',
     tokenVersion: 4,
+    amr,
     fingerprint: deviceFingerprint(UA, 'web'),
   });
   const verify = (
@@ -88,6 +89,14 @@ describe('VerifyMfaChallengeUseCase', () => {
       'pwd',
       'mfa',
     ]);
+  });
+
+  it('a federated challenge + TOTP yields amr fed+otp+mfa', async () => {
+    const { verify, tokens } = await setup(['fed']);
+
+    expect((await verify({ code: '123456' })).ok).toBe(true);
+
+    expect(tokens.issued[0]).toMatchObject({ amr: ['fed', 'otp', 'mfa'] });
   });
 
   it('is single use', async () => {

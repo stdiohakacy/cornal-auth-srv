@@ -194,7 +194,7 @@ export class InMemoryMfaChallenges implements MfaChallengeStore {
       return undefined;
     }
     if (row.fingerprint !== fingerprint) return undefined;
-    return { userId: row.userId, tokenVersion: row.tokenVersion };
+    return { userId: row.userId, tokenVersion: row.tokenVersion, amr: row.amr };
   }
   async consume(challengeId: string) {
     this.rows.delete(challengeId);

@@ -21,6 +21,17 @@ describe('parseConfig', () => {
     expect(result.value.NODE_ENV).toBe('development');
   });
 
+  it('rejects a Google client id without its secret', () => {
+    const result = parseConfig({
+      ...minimalEnv,
+      GOOGLE_OIDC_CLIENT_ID: 'id.apps.googleusercontent.com',
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain('GOOGLE_OIDC_CLIENT_SECRET');
+  });
+
   it('coerces PORT from string', () => {
     const result = parseConfig({ ...minimalEnv, PORT: '8080' });
 

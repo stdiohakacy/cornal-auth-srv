@@ -106,7 +106,8 @@ export type EmailTemplate =
   | 'account-exists'
   | 'password-reset'
   | 'password-changed'
-  | 'org-invitation';
+  | 'org-invitation'
+  | 'login-method-linked';
 
 export type EmailMessage = {
   readonly to: string;
@@ -114,6 +115,8 @@ export type EmailMessage = {
   readonly data: {
     readonly link: string;
     readonly orgName?: string;
+    /** External sign-in provider named in `login-method-linked`. */
+    readonly provider?: string;
     /** Lifetime of the token in `link`, stated in the email. */
     readonly expiresInMs?: number;
   };

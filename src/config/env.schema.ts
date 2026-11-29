@@ -144,6 +144,27 @@ export const EnvSchema = z
     MFA_RECOVERY_CODE_KEY: z.string().min(32).optional(),
     /** Issuer shown by authenticator apps. */
     MFA_ISSUER: z.string().min(1).max(64).default('Cornal'),
+    /** Google sign-in (Phase 9). Unset ⇒ the /auth/oidc/google routes answer 404. */
+    GOOGLE_OIDC_CLIENT_ID: z.string().min(1).optional(),
+    GOOGLE_OIDC_CLIENT_SECRET: z.string().min(1).optional(),
+    /** Must match an authorized redirect URI of the Google OAuth client exactly. */
+    GOOGLE_OIDC_REDIRECT_URI: z
+      .url()
+      .default('http://localhost:3000/auth/oidc/google/callback'),
+    /** Google's endpoints; overridden only by tests (fake Google). */
+    GOOGLE_OIDC_AUTHORIZATION_URL: z
+      .url()
+      .default('https://accounts.google.com/o/oauth2/v2/auth'),
+    GOOGLE_OIDC_TOKEN_URL: z
+      .url()
+      .default('https://oauth2.googleapis.com/token'),
+    GOOGLE_OIDC_JWKS_URL: z
+      .url()
+      .default('https://www.googleapis.com/oauth2/v3/certs'),
+    /** Frontend page the OIDC callback redirects to (`?error=`, `?linked=`, `#mfaChallenge=`). */
+    OIDC_RESULT_URL: z
+      .url()
+      .default('http://localhost:3001/auth/oidc/callback'),
     JWT_ISSUER: z.url().default('http://localhost:3000'),
     JWT_AUDIENCE: z.string().min(1).default('cornal-platform'),
     ACCESS_TOKEN_TTL_SECONDS: z.coerce
@@ -200,6 +221,17 @@ export const EnvSchema = z
         path: ['EMAIL_TRANSPORT'],
         message:
           'The log transport writes secret links to logs; configure a real provider in production',
+      });
+    }
+    if (
+      (env.GOOGLE_OIDC_CLIENT_ID === undefined) !==
+      (env.GOOGLE_OIDC_CLIENT_SECRET === undefined)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['GOOGLE_OIDC_CLIENT_SECRET'],
+        message:
+          'GOOGLE_OIDC_CLIENT_ID and GOOGLE_OIDC_CLIENT_SECRET must be set together',
       });
     }
     if (env.EMAIL_TRANSPORT === 'smtp' && env.SMTP_URL === undefined) {

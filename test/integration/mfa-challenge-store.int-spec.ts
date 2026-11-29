@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Redis } from 'ioredis';
 import { RedisMfaChallengeStore } from '../../src/modules/session/infrastructure/redis-mfa-challenge-store.js';
 import { createTestRedis } from './support/redis.js';
 
-const CHALLENGE = { userId: 'u1', tokenVersion: 3 };
+const CHALLENGE = { userId: 'u1', tokenVersion: 3, amr: ['pwd'] };
 
 describe('RedisMfaChallengeStore (integration)', () => {
   let redis: Redis;
@@ -72,5 +73,31 @@ describe('RedisMfaChallengeStore (integration)', () => {
 
     expect(keys.length).toBeGreaterThan(0);
     expect(keys.join(' ')).not.toContain(challengeId);
+  });
+
+  it('round-trips the first-factor amr', async () => {
+    const { challengeId } = await store.create({
+      userId: 'u2',
+      tokenVersion: 1,
+      amr: ['fed'],
+      fingerprint: 'fp',
+    });
+
+    expect(await store.attempt(challengeId, 'fp')).toEqual({
+      userId: 'u2',
+      tokenVersion: 1,
+      amr: ['fed'],
+    });
+  });
+
+  it('reads a challenge written without amr (pre-Phase-9) as a password login', async () => {
+    const { challengeId } = await store.create({
+      ...CHALLENGE,
+      fingerprint: 'fp',
+    });
+    const key = `mfa:challenge:${createHash('sha256').update(challengeId).digest('hex')}`;
+    expect(await redis.hdel(key, 'amr')).toBe(1);
+
+    expect(await store.attempt(challengeId, 'fp')).toEqual(CHALLENGE);
   });
 });

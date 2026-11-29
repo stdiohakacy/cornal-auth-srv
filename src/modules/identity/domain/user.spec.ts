@@ -23,6 +23,19 @@ describe('User', () => {
     expect(user.tokenVersion).toBe(0);
   });
 
+  it('registerFederated → verified, no password, raises identity.user.registered_federated only', () => {
+    const email = Email.create('a@b.co');
+    if (!email.ok) throw email.error;
+
+    const user = User.registerFederated({ email: email.value, now });
+
+    expect(user.pendingEvents.map((e) => e.type)).toEqual([
+      'identity.user.registered_federated',
+    ]);
+    expect(user.emailVerifiedAt).toEqual(now);
+    expect(user.passwordHash).toBeNull();
+  });
+
   it('verifyEmail is idempotent and raises once', () => {
     const user = registered();
     user.pullEvents();

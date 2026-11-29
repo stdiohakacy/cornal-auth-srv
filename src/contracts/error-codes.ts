@@ -72,10 +72,26 @@ export const MfaErrorCode = {
 } as const;
 export type MfaErrorCode = (typeof MfaErrorCode)[keyof typeof MfaErrorCode];
 
+export const FederationErrorCode = {
+  ProviderDisabled: 'FEDERATION.PROVIDER_DISABLED',
+  StateInvalid: 'FEDERATION.STATE_INVALID',
+  AuthenticationFailed: 'FEDERATION.AUTHENTICATION_FAILED',
+  EmailUnverified: 'FEDERATION.EMAIL_UNVERIFIED',
+  AccountExists: 'FEDERATION.ACCOUNT_EXISTS',
+  IdentityTaken: 'FEDERATION.IDENTITY_TAKEN',
+  AlreadyLinked: 'FEDERATION.ALREADY_LINKED',
+  ReauthRequired: 'FEDERATION.REAUTH_REQUIRED',
+  LastLoginMethod: 'FEDERATION.LAST_LOGIN_METHOD',
+  IdentityNotFound: 'FEDERATION.IDENTITY_NOT_FOUND',
+} as const;
+export type FederationErrorCode =
+  (typeof FederationErrorCode)[keyof typeof FederationErrorCode];
+
 export type ErrorCode =
   | CommonErrorCode
   | IdentityErrorCode
   | SessionErrorCode
   | OrgErrorCode
   | AccessErrorCode
-  | MfaErrorCode;
+  | MfaErrorCode
+  | FederationErrorCode;

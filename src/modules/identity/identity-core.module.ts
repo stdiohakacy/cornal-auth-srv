@@ -38,6 +38,9 @@ import { IssueOrgInvitationUseCase } from './application/issue-org-invitation.us
 import { ListOrgInvitationsUseCase } from './application/list-org-invitations.use-case.js';
 import { RevokeOrgInvitationUseCase } from './application/revoke-org-invitation.use-case.js';
 import { IssuePasswordResetUseCase } from './application/issue-password-reset.use-case.js';
+import { FindUserAccountUseCase } from './application/find-user-account.use-case.js';
+import { NotifyLoginMethodLinkedUseCase } from './application/notify-login-method-linked.use-case.js';
+import { RegisterFederatedUserUseCase } from './application/register-federated-user.use-case.js';
 import { NotifyPasswordChangedUseCase } from './application/notify-password-changed.use-case.js';
 import { RegisterUserUseCase } from './application/register-user.use-case.js';
 import { RequestPasswordResetUseCase } from './application/request-password-reset.use-case.js';
@@ -210,8 +213,22 @@ import { TypeOrmUserRepository } from './infrastructure/typeorm-user.repository.
       EMAIL_SENDER,
       from<AppConfig>(APP_CONFIG, (c) => c.APP_LOGIN_URL),
     ]),
+    provideClass(NotifyLoginMethodLinkedUseCase, [
+      USER_REPOSITORY,
+      EMAIL_SENDER,
+      from<AppConfig>(APP_CONFIG, (c) => c.APP_LOGIN_URL),
+    ]),
+    provideClass(FindUserAccountUseCase, [USER_REPOSITORY, CLOCK]),
+    provideClass(RegisterFederatedUserUseCase, [
+      USER_REPOSITORY,
+      UNIT_OF_WORK,
+      CLOCK,
+    ]),
   ],
   exports: [
+    NotifyLoginMethodLinkedUseCase,
+    FindUserAccountUseCase,
+    RegisterFederatedUserUseCase,
     NotifyRegistrationAttemptUseCase,
     RegisterUserUseCase,
     VerifyEmailUseCase,
@@ -241,6 +258,8 @@ export class IdentityCoreModule implements OnModuleInit {
       'identity.user.registration_attempted',
       'identity.user.password_reset_requested',
       'identity.user.password_changed',
+      // published by federation, consumed here (login-method-linked notice)
+      'federation.identity.linked',
     );
   }
 }
