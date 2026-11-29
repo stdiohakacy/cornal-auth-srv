@@ -37,6 +37,9 @@ export class InMemoryMfaFactors implements MfaFactorRepository {
     this.factors.set(factor.id, factor);
     factor.markPersisted();
   }
+  async remove(factor: MfaFactor) {
+    this.factors.delete(factor.id);
+  }
   async consumeStep(factorId: MfaFactorId, step: number) {
     if ((this.lastStep.get(factorId) ?? 0) >= step) return false;
     this.lastStep.set(factorId, step);
@@ -89,3 +92,11 @@ export const testRecoveryCodes = (): RecoveryCodes => ({
 export const labelOf = (email: string): MfaAccountLabel => ({
   emailOf: async () => email,
 });
+
+/** Records USER_TOKEN_REVOKER calls (identity's RevokeUserTokensUseCase in production). */
+export class RecordingTokenRevoker {
+  readonly revoked: { userId: string; reason: string }[] = [];
+  async revoke(userId: string, reason: string) {
+    this.revoked.push({ userId, reason });
+  }
+}

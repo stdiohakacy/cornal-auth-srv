@@ -148,4 +148,16 @@ describe('User', () => {
       }),
     ]);
   });
+
+  it('revokeTokens bumps tokenVersion without touching the password or raising password_changed', () => {
+    const user = registered();
+    user.pullEvents();
+    const hash = user.passwordHash;
+
+    user.revokeTokens();
+
+    expect(user.tokenVersion).toBe(1);
+    expect(user.passwordHash).toBe(hash);
+    expect(user.pullEvents()).toEqual([]);
+  });
 });

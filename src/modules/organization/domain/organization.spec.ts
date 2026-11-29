@@ -108,3 +108,22 @@ describe('Invitation', () => {
     ]);
   });
 });
+
+describe('Organization.requireMfa', () => {
+  const org = () => {
+    const slug = Slug.create('acme');
+    if (!slug.ok) throw new Error('slug');
+    return Organization.create({ name: 'Acme', slug: slug.value, now });
+  };
+
+  it('enabling bumps the epoch, disabling only flips the flag, same value is a no-op', () => {
+    const o = org();
+
+    expect(o.requireMfa(true)).toBe(true);
+    expect(o.snapshot).toMatchObject({ mfaRequired: true, authzEpoch: 1 });
+    expect(o.requireMfa(true)).toBe(false);
+    expect(o.snapshot.authzEpoch).toBe(1);
+    expect(o.requireMfa(false)).toBe(true);
+    expect(o.snapshot).toMatchObject({ mfaRequired: false, authzEpoch: 1 });
+  });
+});

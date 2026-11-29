@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import {
   type CreateOrganizationRequest,
   CreateOrganizationRequestSchema,
@@ -9,6 +19,8 @@ import {
   OrganizationListResponseSchema,
   type OrganizationSummary,
   OrganizationSummarySchema,
+  type UpdateOrgSettingsRequest,
+  UpdateOrgSettingsRequestSchema,
 } from '#src/contracts/organization.schemas.js';
 import { unwrap } from '#src/shared/infrastructure/http/unwrap.js';
 import { PermissionsGuard } from '#src/modules/access-control/presentation/permissions.guard.js';
@@ -24,6 +36,7 @@ import {
 import { CreateOrganizationUseCase } from '../application/create-organization.use-case.js';
 import { ListMembersUseCase } from '../application/list-members.use-case.js';
 import { ListMyOrganizationsUseCase } from '../application/list-my-organizations.use-case.js';
+import { UpdateOrgSettingsUseCase } from '../application/update-org-settings.use-case.js';
 
 @Controller('iam')
 @UseGuards(AccessTokenGuard)
@@ -32,6 +45,7 @@ export class OrganizationsController {
     private readonly createOrganization: CreateOrganizationUseCase,
     private readonly listMyOrganizations: ListMyOrganizationsUseCase,
     private readonly listMembers: ListMembersUseCase,
+    private readonly updateSettings: UpdateOrgSettingsUseCase,
   ) {}
 
   @Post('orgs')
@@ -82,5 +96,18 @@ export class OrganizationsController {
   ): Promise<MemberListResponse> {
     const members = await this.listMembers.execute({ orgId });
     return { members: members.map((m) => ({ ...m, roles: [...m.roles] })) };
+  }
+
+  /** Turning `mfaRequired` on evicts org tokens of sessions that did not prove a second factor. */
+  @Patch('orgs/:orgId/settings')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('org:manage')
+  async settings(
+    @Param('orgId', { schema: OrgIdParamSchema }) orgId: string,
+    @Body({ schema: UpdateOrgSettingsRequestSchema })
+    body: UpdateOrgSettingsRequest,
+  ): Promise<void> {
+    await this.updateSettings.execute({ orgId, ...body });
   }
 }

@@ -159,3 +159,11 @@ export const UpdateMemberRequestSchema = z
     message: 'Provide roleIds and/or status',
   });
 export type UpdateMemberRequest = z.infer<typeof UpdateMemberRequestSchema>;
+
+/** `PATCH /iam/orgs/:orgId/settings` (`org:manage`). Enabling MFA evicts sessions without it. */
+export const UpdateOrgSettingsRequestSchema = z.strictObject({
+  mfaRequired: z.boolean(),
+});
+export type UpdateOrgSettingsRequest = z.infer<
+  typeof UpdateOrgSettingsRequestSchema
+>;

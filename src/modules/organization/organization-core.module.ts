@@ -43,6 +43,7 @@ import { RemoveMemberUseCase } from './application/remove-member.use-case.js';
 import { ResolveOrgContextUseCase } from './application/resolve-org-context.use-case.js';
 import { RevokeInvitationUseCase } from './application/revoke-invitation.use-case.js';
 import { UpdateMemberUseCase } from './application/update-member.use-case.js';
+import { UpdateOrgSettingsUseCase } from './application/update-org-settings.use-case.js';
 import { UpdateRoleUseCase } from './application/update-role.use-case.js';
 import { InvitationEventRepository } from './infrastructure/invitation-event.repository.js';
 import { OrganizationQueries } from './infrastructure/organization-queries.js';
@@ -146,6 +147,11 @@ import { TypeOrmRoleRepository } from './infrastructure/typeorm-role.repository.
       UNIT_OF_WORK,
       CLOCK,
     ]),
+    provideClass(UpdateOrgSettingsUseCase, [
+      ORGANIZATION_REPOSITORY,
+      UNIT_OF_WORK,
+      REVOCATION_ISSUER,
+    ]),
     provideClass(UpdateRoleUseCase, [
       ORGANIZATION_READS,
       ROLE_REPOSITORY,
@@ -179,6 +185,7 @@ import { TypeOrmRoleRepository } from './infrastructure/typeorm-role.repository.
   ],
   exports: [
     CreateOrganizationUseCase,
+    UpdateOrgSettingsUseCase,
     ListMyOrganizationsUseCase,
     ListMembersUseCase,
     ResolveOrgContextUseCase,

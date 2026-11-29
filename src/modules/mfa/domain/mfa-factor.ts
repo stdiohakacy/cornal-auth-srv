@@ -23,8 +23,9 @@ export type MfaFactorProps = {
 };
 
 export const MFA_TOTP_ENROLLED = 'mfa.totp.enrolled';
+export const MFA_TOTP_DISABLED = 'mfa.totp.disabled';
 export type MfaFactorEvent = DomainEvent<
-  typeof MFA_TOTP_ENROLLED,
+  typeof MFA_TOTP_ENROLLED | typeof MFA_TOTP_DISABLED,
   { userId: string; factorId: string }
 >;
 
@@ -88,6 +89,20 @@ export class MfaFactor extends AggregateRoot<
     this.raise(
       createEvent({
         type: MFA_TOTP_ENROLLED,
+        aggregateType: 'MfaFactor',
+        aggregateId: this.id,
+        payload: { userId: this.props.userId, factorId: this.id },
+        occurredAt: now,
+      }),
+    );
+  }
+
+  /** The repository deletes the row; the event (audit, P10) records who and when. */
+  disable(now: Date): void {
+    invariant(this.props.confirmedAt !== null, 'MFA factor not confirmed');
+    this.raise(
+      createEvent({
+        type: MFA_TOTP_DISABLED,
         aggregateType: 'MfaFactor',
         aggregateId: this.id,
         payload: { userId: this.props.userId, factorId: this.id },

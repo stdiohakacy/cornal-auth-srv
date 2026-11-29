@@ -68,6 +68,7 @@ export const MfaErrorCode = {
   AlreadyEnrolled: 'MFA.ALREADY_ENROLLED',
   NotEnrolled: 'MFA.NOT_ENROLLED',
   InvalidCode: 'MFA.INVALID_CODE',
+  ChallengeInvalid: 'MFA.CHALLENGE_INVALID',
 } as const;
 export type MfaErrorCode = (typeof MfaErrorCode)[keyof typeof MfaErrorCode];
 

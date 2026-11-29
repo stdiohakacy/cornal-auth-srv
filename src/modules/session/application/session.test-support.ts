@@ -7,9 +7,12 @@ import type {
   AccessClaims,
   AccessTokenService,
   CredentialsVerifier,
+  MfaChallenge,
+  MfaChallengeStore,
   OrgContext,
   OrgContextReader,
   RefreshTokenFactory,
+  SecondFactor,
   SessionRepository,
   UserAuthStateReader,
   VerifiedUser,
@@ -138,5 +141,62 @@ export class FakeOrgContexts implements OrgContextReader {
         ? undefined
         : this.contexts.get(`${userId}:${preferredOrgId}`);
     return preferred ?? this.defaults.get(userId);
+  }
+}
+
+class FakeInvalidMfaCode extends DomainError<'MFA.INVALID_CODE'> {
+  readonly code = 'MFA.INVALID_CODE' as const;
+}
+
+/** Enrolled users accept `code === '123456'` or `recoveryCode === 'rec'`; every success is counted. */
+export class FakeSecondFactor implements SecondFactor {
+  readonly enrolled = new Set<string>();
+  verified = 0;
+  async isEnrolled(userId: string) {
+    return this.enrolled.has(userId);
+  }
+  async verify(input: {
+    userId: string;
+    code?: string | undefined;
+    recoveryCode?: string | undefined;
+  }) {
+    if (input.code === '123456') {
+      this.verified += 1;
+      return ok({ method: 'totp' as const });
+    }
+    if (input.recoveryCode === 'rec') {
+      this.verified += 1;
+      return ok({ method: 'recovery' as const });
+    }
+    return err(new FakeInvalidMfaCode('bad code'));
+  }
+}
+
+/** Same semantics as the Redis store: attempt counted first, 5 max, fingerprint-bound. */
+export class InMemoryMfaChallenges implements MfaChallengeStore {
+  readonly rows = new Map<
+    string,
+    MfaChallenge & { fingerprint: string; attempts: number }
+  >();
+  #next = 0;
+  async create(input: MfaChallenge & { fingerprint: string }) {
+    this.#next += 1;
+    const challengeId = `challenge-${this.#next}`;
+    this.rows.set(challengeId, { ...input, attempts: 0 });
+    return { challengeId, expiresInSeconds: 300 };
+  }
+  async attempt(challengeId: string, fingerprint: string) {
+    const row = this.rows.get(challengeId);
+    if (!row) return undefined;
+    row.attempts += 1;
+    if (row.attempts > 5) {
+      this.rows.delete(challengeId);
+      return undefined;
+    }
+    if (row.fingerprint !== fingerprint) return undefined;
+    return { userId: row.userId, tokenVersion: row.tokenVersion };
+  }
+  async consume(challengeId: string) {
+    this.rows.delete(challengeId);
   }
 }

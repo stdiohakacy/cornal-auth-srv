@@ -48,6 +48,7 @@ Sources: `../CORNAL_AUTH_ARCHITECTURE_PLAYBOOK.md`, `../CORNAL_AUTH_SYSTEM_DESIG
 - Errors repositories throw and use cases catch (e.g. ConcurrencyConflictError) live in shared/domain, never in infrastructure.
 - Revocation is version-based (user/session/membership/org), never timestamp-based.
 - MFA: TOTP secrets are sealed with AES-256-GCM (`MFA_ENCRYPTION_KEYS`, AAD = user id, `key_id` per row); recovery codes are stored as HMAC (`MFA_RECOVERY_CODE_KEY`) and returned once. A code is accepted only through `VerifyMfaCodeUseCase`, which consumes the TOTP step / recovery code atomically.
+- MFA login: enrolled users get a Redis challenge from `/auth/login` (no tokens) and finish with `/auth/mfa/verify`. `amr` follows RFC 8176 (`otp` = method, `mfa` = second factor proven), and orgs with `mfa_required` check `mfa` (`orgAllowedFor`). Turning `mfa_required` on bumps the org epoch.
 - Same error for unknown email and wrong password. Lockout lives in the User aggregate.
 - Every org-scoped route checks token `org` === route `:orgId`.
 - AccessTokenGuard also checks `RevocationMap` (src/sdk, fed by `RevocationFeed`); a stale token gets 401 `token_stale`.

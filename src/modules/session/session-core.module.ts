@@ -14,7 +14,11 @@ import {
 import { TransactionContext } from '#src/shared/infrastructure/persistence/transaction-context.js';
 import { GetUserAuthStateUseCase } from '../identity/application/get-user-auth-state.use-case.js';
 import { VerifyCredentialsUseCase } from '../identity/application/verify-credentials.use-case.js';
+import { REDIS } from '#src/shared/infrastructure/redis/redis.module.js';
 import { IdentityCoreModule } from '../identity/identity-core.module.js';
+import { HasMfaUseCase } from '../mfa/application/has-mfa.use-case.js';
+import { VerifyMfaCodeUseCase } from '../mfa/application/verify-mfa-code.use-case.js';
+import { MfaCoreModule } from '../mfa/mfa-core.module.js';
 import { ResolveOrgContextUseCase } from '../organization/application/resolve-org-context.use-case.js';
 import { OrganizationCoreModule } from '../organization/organization-core.module.js';
 import { RevocationCoreModule } from '../revocation/revocation-core.module.js';
@@ -30,10 +34,15 @@ import {
   type CredentialsVerifier,
   REFRESH_TOKEN_FACTORY,
   SESSION_REPOSITORY,
+  MFA_CHALLENGES,
+  SECOND_FACTOR,
+  type SecondFactor,
   USER_AUTH_STATE,
   type UserAuthStateReader,
 } from './application/ports.js';
 import { RefreshSessionUseCase } from './application/refresh-session.use-case.js';
+import { VerifyMfaChallengeUseCase } from './application/verify-mfa-challenge.use-case.js';
+import { RedisMfaChallengeStore } from './infrastructure/redis-mfa-challenge-store.js';
 import { RevokeAllSessionsUseCase } from './application/revoke-all-sessions.use-case.js';
 import { RevokeSessionUseCase } from './application/revoke-session.use-case.js';
 import { SwitchOrganizationUseCase } from './application/switch-organization.use-case.js';
@@ -52,7 +61,12 @@ const SESSION_TTL = Symbol('SESSION_TTL');
  * (VerifyCredentialsUseCase, GetUserAuthStateUseCase), adapted here to session's own ports.
  */
 @Module({
-  imports: [IdentityCoreModule, OrganizationCoreModule, RevocationCoreModule],
+  imports: [
+    IdentityCoreModule,
+    MfaCoreModule,
+    OrganizationCoreModule,
+    RevocationCoreModule,
+  ],
   providers: [
     keyRingProvider,
     provideClass(
@@ -114,8 +128,34 @@ const SESSION_TTL = Symbol('SESSION_TTL');
       UNIT_OF_WORK,
       CLOCK,
     ]),
+    {
+      provide: SECOND_FACTOR,
+      inject: [HasMfaUseCase, VerifyMfaCodeUseCase],
+      useFactory: (
+        has: HasMfaUseCase,
+        verify: VerifyMfaCodeUseCase,
+      ): SecondFactor => ({
+        isEnrolled: (userId) => has.execute({ userId }),
+        verify: (input) => verify.execute(input),
+      }),
+    },
+    provideClass(RedisMfaChallengeStore, [REDIS], MFA_CHALLENGES),
     provideClass(LoginUseCase, [
       CREDENTIALS_VERIFIER,
+      SESSION_REPOSITORY,
+      REFRESH_TOKEN_FACTORY,
+      ACCESS_TOKEN_SERVICE,
+      ORG_CONTEXT_READER,
+      UNIT_OF_WORK,
+      CLOCK,
+      SESSION_TTL,
+      SECOND_FACTOR,
+      MFA_CHALLENGES,
+    ]),
+    provideClass(VerifyMfaChallengeUseCase, [
+      MFA_CHALLENGES,
+      USER_AUTH_STATE,
+      SECOND_FACTOR,
       SESSION_REPOSITORY,
       REFRESH_TOKEN_FACTORY,
       ACCESS_TOKEN_SERVICE,
@@ -159,6 +199,7 @@ const SESSION_TTL = Symbol('SESSION_TTL');
   exports: [
     SwitchOrganizationUseCase,
     LoginUseCase,
+    VerifyMfaChallengeUseCase,
     RefreshSessionUseCase,
     LogoutUseCase,
     ListSessionsUseCase,

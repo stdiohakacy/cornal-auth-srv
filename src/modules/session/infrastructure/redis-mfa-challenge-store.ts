@@ -1,0 +1,86 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { Redis } from 'ioredis';
+import { inSeconds } from '#src/shared/domain/duration.js';
+import type { MfaChallenge, MfaChallengeStore } from '../application/ports.js';
+import { MFA_CHALLENGE_POLICY } from '../domain/session-policy.js';
+
+/**
+ * Counts the attempt before anything else, atomically. A missing key stays missing (HINCRBY would
+ * create it), and the attempt past the limit deletes the challenge.
+ */
+const ATTEMPT = `
+if redis.call('EXISTS', KEYS[1]) == 0 then return nil end
+local attempts = redis.call('HINCRBY', KEYS[1], 'attempts', 1)
+if attempts > tonumber(ARGV[1]) then
+  redis.call('DEL', KEYS[1])
+  return nil
+end
+return redis.call('HMGET', KEYS[1], 'userId', 'tokenVersion', 'fingerprint')
+`;
+
+const isReply = (value: unknown): value is [string, string, string] =>
+  Array.isArray(value) &&
+  value.length === 3 &&
+  value.every((item) => typeof item === 'string');
+
+/** Keyed by sha256(challengeId): a Redis dump does not hand out live challenges. */
+export class RedisMfaChallengeStore implements MfaChallengeStore {
+  readonly #ttlMs: number;
+  readonly #maxAttempts: number;
+
+  constructor(
+    private readonly redis: Redis,
+    policy: { ttlMs?: number; maxAttempts?: number } = {},
+  ) {
+    this.#ttlMs = policy.ttlMs ?? MFA_CHALLENGE_POLICY.ttlMs;
+    this.#maxAttempts = policy.maxAttempts ?? MFA_CHALLENGE_POLICY.maxAttempts;
+  }
+
+  async create(
+    input: MfaChallenge & { readonly fingerprint: string },
+  ): Promise<{ challengeId: string; expiresInSeconds: number }> {
+    const challengeId = randomBytes(32).toString('base64url');
+    const key = this.#key(challengeId);
+    await this.redis
+      .multi()
+      .hset(key, {
+        userId: input.userId,
+        tokenVersion: String(input.tokenVersion),
+        fingerprint: input.fingerprint,
+        attempts: '0',
+      })
+      .pexpire(key, this.#ttlMs)
+      .exec();
+    return { challengeId, expiresInSeconds: inSeconds(this.#ttlMs) };
+  }
+
+  async attempt(
+    challengeId: string,
+    fingerprint: string,
+  ): Promise<MfaChallenge | undefined> {
+    const reply: unknown = await this.redis.eval(
+      ATTEMPT,
+      1,
+      this.#key(challengeId),
+      this.#maxAttempts,
+    );
+    if (!isReply(reply)) return undefined;
+    const [userId, tokenVersion, stored] = reply;
+    const presented = Buffer.from(fingerprint);
+    const expected = Buffer.from(stored);
+    if (
+      presented.length !== expected.length ||
+      !timingSafeEqual(presented, expected)
+    )
+      return undefined;
+    return { userId, tokenVersion: Number(tokenVersion) };
+  }
+
+  async consume(challengeId: string): Promise<void> {
+    await this.redis.del(this.#key(challengeId));
+  }
+
+  #key(challengeId: string): string {
+    return `mfa:challenge:${createHash('sha256').update(challengeId).digest('hex')}`;
+  }
+}

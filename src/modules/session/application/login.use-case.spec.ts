@@ -4,6 +4,8 @@ import {
   fakeAccessTokens,
   FakeCredentials,
   FakeOrgContexts,
+  FakeSecondFactor,
+  InMemoryMfaChallenges,
   ORG_CONTEXT,
   InMemorySessionRepository,
   NOW,
@@ -21,6 +23,8 @@ function setup() {
   const sessions = new InMemorySessionRepository();
   const tokens = fakeAccessTokens();
   const orgs = new FakeOrgContexts();
+  const secondFactor = new FakeSecondFactor();
+  const challenges = new InMemoryMfaChallenges();
   const useCase = new LoginUseCase(
     credentials,
     sessions,
@@ -30,8 +34,10 @@ function setup() {
     passthroughUow,
     clockAt(NOW),
     TTL,
+    secondFactor,
+    challenges,
   );
-  return { sessions, tokens, orgs, useCase };
+  return { sessions, tokens, orgs, useCase, secondFactor, challenges };
 }
 
 describe('LoginUseCase', () => {
@@ -43,6 +49,7 @@ describe('LoginUseCase', () => {
       password: 'pw-correct-horse',
       ip: '1.2.3.4',
       userAgent: 'ua',
+      clientType: 'web',
     });
 
     expect(result.ok).toBe(true);
@@ -55,10 +62,13 @@ describe('LoginUseCase', () => {
       ip: '1.2.3.4',
     });
     expect(result.value).toEqual({
-      accessToken: `access:${session?.id}:4`,
-      expiresIn: 600,
-      refreshToken: `${session?.id}.secret-1`,
-      refreshMaxAgeSeconds: TTL.idleSeconds,
+      kind: 'tokens',
+      tokens: {
+        accessToken: `access:${session?.id}:4`,
+        expiresIn: 600,
+        refreshToken: `${session?.id}.secret-1`,
+        refreshMaxAgeSeconds: TTL.idleSeconds,
+      },
     });
     expect(tokens.issued[0]).toMatchObject({
       sub: 'u1',
@@ -76,6 +86,7 @@ describe('LoginUseCase', () => {
       password: 'wrong',
       ip: null,
       userAgent: null,
+      clientType: 'web',
     });
 
     expect(result).toMatchObject({
@@ -94,6 +105,7 @@ describe('LoginUseCase', () => {
       password: 'pw-correct-horse',
       ip: null,
       userAgent: null,
+      clientType: 'web',
     });
 
     expect(result.ok).toBe(true);
@@ -111,8 +123,38 @@ describe('LoginUseCase', () => {
       password: 'pw-correct-horse',
       ip: null,
       userAgent: null,
+      clientType: 'web',
     });
 
     expect(tokens.issued[0]?.org).toBeUndefined();
+  });
+
+  it('login with MFA returns a challenge and starts no session', async () => {
+    const { sessions, tokens, useCase, secondFactor, challenges } = setup();
+    secondFactor.enrolled.add('u1');
+
+    const result = await useCase.execute({
+      email: 'a@b.co',
+      password: 'pw-correct-horse',
+      ip: null,
+      userAgent: 'ua',
+      clientType: 'mobile',
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        kind: 'mfa_challenge',
+        challengeId: 'challenge-1',
+        expiresInSeconds: 300,
+      },
+    });
+    expect(sessions.rows.size).toBe(0);
+    expect(tokens.issued).toEqual([]);
+    expect(challenges.rows.get('challenge-1')).toMatchObject({
+      userId: 'u1',
+      tokenVersion: 4,
+      attempts: 0,
+    });
   });
 });

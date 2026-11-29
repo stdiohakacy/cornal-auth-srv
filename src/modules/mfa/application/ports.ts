@@ -10,6 +10,8 @@ export interface MfaFactorRepository {
   pendingOf(userId: string): Promise<MfaFactor | undefined>;
   deletePendingOf(userId: string): Promise<void>;
   save(factor: MfaFactor): Promise<void>;
+  /** Deletes the row (and tracks the aggregate so its events are pulled). */
+  remove(factor: MfaFactor): Promise<void>;
   /** Anti-replay: true only if `step` is newer than the last accepted step. */
   consumeStep(factorId: MfaFactorId, step: number): Promise<boolean>;
 }
@@ -40,4 +42,10 @@ export const MFA_ACCOUNT_LABEL = Symbol('MFA_ACCOUNT_LABEL');
 /** The account name shown in authenticator apps (the user's email). */
 export interface MfaAccountLabel {
   emailOf(userId: string): Promise<string | undefined>;
+}
+
+export const USER_TOKEN_REVOKER = Symbol('USER_TOKEN_REVOKER');
+/** identity's RevokeUserTokensUseCase: tokenVersion++ and a `user` revocation, in the caller's tx. */
+export interface UserTokenRevoker {
+  revoke(userId: string, reason: string): Promise<void>;
 }

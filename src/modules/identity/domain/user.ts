@@ -151,6 +151,14 @@ export class User extends AggregateRoot<UserId, UserProps, UserEvent> {
     );
   }
 
+  /**
+   * tokenVersion++ only: every issued access token goes stale (via a `user` revocation), sessions
+   * survive and the next refresh mints current tokens. Used when the second factor is removed.
+   */
+  revokeTokens(): void {
+    this.props.tokenVersion += 1;
+  }
+
   /** Signed-in change (current password already verified). tokenVersion++ revokes issued tokens. */
   changePassword(newPasswordHash: string, now: Date): void {
     this.props.passwordHash = newPasswordHash;

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -12,6 +13,8 @@ import { MfaErrorCode } from '#src/contracts/error-codes.js';
 import {
   type ConfirmTotpRequest,
   ConfirmTotpRequestSchema,
+  type DisableTotpRequest,
+  DisableTotpRequestSchema,
   type MfaStatusResponse,
   MfaStatusResponseSchema,
   type RecoveryCodesResponse,
@@ -30,6 +33,7 @@ import { unwrap } from '#src/shared/infrastructure/http/unwrap.js';
 import { AppThrottlerGuard } from '#src/shared/infrastructure/throttling/app-throttler.guard.js';
 import { RATE_LIMITS } from '#src/shared/infrastructure/throttling/rate-limits.js';
 import { ConfirmTotpEnrollmentUseCase } from '../application/confirm-totp-enrollment.use-case.js';
+import { DisableTotpUseCase } from '../application/disable-totp.use-case.js';
 import { GetMfaStatusUseCase } from '../application/get-mfa-status.use-case.js';
 import { StartTotpEnrollmentUseCase } from '../application/start-totp-enrollment.use-case.js';
 
@@ -41,6 +45,7 @@ export class MeMfaController {
     private readonly startEnrollment: StartTotpEnrollmentUseCase,
     private readonly confirmEnrollment: ConfirmTotpEnrollmentUseCase,
     private readonly status: GetMfaStatusUseCase,
+    private readonly disableTotp: DisableTotpUseCase,
   ) {}
 
   @Get()
@@ -77,6 +82,25 @@ export class MeMfaController {
         userId: auth.sub,
         code: body.code,
       }),
+    );
+  }
+
+  /** Step-up with a current code; every access token of the user goes stale. */
+  @Delete('totp')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Throttle(RATE_LIMITS.mfaConfirm)
+  @SkipThrottle({ email: true, ipEmail: true })
+  @ApiErrors(MfaErrorCode.NotEnrolled, MfaErrorCode.InvalidCode)
+  async disable(
+    @CurrentAuth() auth: AccessClaims,
+    @Body({ schema: DisableTotpRequestSchema }) body: DisableTotpRequest,
+  ): Promise<void> {
+    unwrap(
+      await this.disableTotp.execute(
+        'code' in body
+          ? { userId: auth.sub, code: body.code }
+          : { userId: auth.sub, recoveryCode: body.recoveryCode },
+      ),
     );
   }
 }

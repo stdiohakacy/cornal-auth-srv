@@ -14,6 +14,8 @@ import { ApiCookieAuth } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import {
   type LoginRequest,
+  type LoginResponse,
+  LoginResponseSchema,
   LoginRequestSchema,
   type RefreshRequest,
   RefreshRequestSchema,
@@ -21,6 +23,8 @@ import {
   SessionInfoResponseSchema,
   type TokenResponse,
   TokenResponseSchema,
+  type VerifyMfaRequest,
+  VerifyMfaRequestSchema,
 } from '#src/contracts/session.schemas.js';
 import {
   type SwitchOrganizationRequest,
@@ -33,6 +37,7 @@ import { RATE_LIMITS } from '#src/shared/infrastructure/throttling/rate-limits.j
 import {
   CommonErrorCode,
   IdentityErrorCode,
+  MfaErrorCode,
   OrgErrorCode,
   SessionErrorCode,
 } from '#src/contracts/error-codes.js';
@@ -46,6 +51,7 @@ import { LoginUseCase } from '../application/login.use-case.js';
 import { LogoutUseCase } from '../application/logout.use-case.js';
 import type { AccessClaims } from '../application/ports.js';
 import { RefreshSessionUseCase } from '../application/refresh-session.use-case.js';
+import { VerifyMfaChallengeUseCase } from '../application/verify-mfa-challenge.use-case.js';
 import { SwitchOrganizationUseCase } from '../application/switch-organization.use-case.js';
 import type { SessionId } from '../domain/session.js';
 import { SessionInvalidError } from '../domain/session.errors.js';
@@ -70,12 +76,14 @@ export class SessionController {
     private readonly refreshUseCase: RefreshSessionUseCase,
     private readonly logoutUseCase: LogoutUseCase,
     private readonly switchUseCase: SwitchOrganizationUseCase,
+    private readonly verifyMfaUseCase: VerifyMfaChallengeUseCase,
   ) {}
 
+  /** Tokens, or `{ mfaRequired: true, challengeId }` for users with a second factor (no cookie yet). */
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @Throttle(RATE_LIMITS.login)
-  @ApiResult(TokenResponseSchema)
+  @ApiResult(LoginResponseSchema)
   @ApiErrors(
     IdentityErrorCode.InvalidCredentials,
     IdentityErrorCode.AccountLocked,
@@ -85,11 +93,44 @@ export class SessionController {
     @Body({ schema: LoginRequestSchema }) body: LoginRequest,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
+  ): Promise<LoginResponse> {
+    const outcome = unwrap(
+      await this.loginUseCase.execute({
+        ...body,
+        ...clientOf(req),
+        clientType: clientTypeOf(req),
+      }),
+    );
+    if (outcome.kind === 'tokens') return respond(req, res, outcome.tokens);
+    return {
+      mfaRequired: true,
+      challengeId: outcome.challengeId,
+      expiresIn: outcome.expiresInSeconds,
+    };
+  }
+
+  /** Second step of an MFA login: same response (and refresh cookie) as a password-only login. */
+  @Post('mfa/verify')
+  @HttpCode(HttpStatus.OK)
+  @Throttle(RATE_LIMITS.mfaVerify)
+  @SkipThrottle({ email: true, ipEmail: true })
+  @ApiResult(TokenResponseSchema)
+  @ApiErrors(MfaErrorCode.ChallengeInvalid, MfaErrorCode.InvalidCode)
+  async verifyMfa(
+    @Body({ schema: VerifyMfaRequestSchema }) body: VerifyMfaRequest,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<TokenResponse> {
-    const result = await this.loginUseCase.execute({
-      ...body,
-      ...clientOf(req),
-    });
+    const client = { ...clientOf(req), clientType: clientTypeOf(req) };
+    const result = await this.verifyMfaUseCase.execute(
+      'code' in body
+        ? { ...client, challengeId: body.challengeId, code: body.code }
+        : {
+            ...client,
+            challengeId: body.challengeId,
+            recoveryCode: body.recoveryCode,
+          },
+    );
     return respond(req, res, unwrap(result));
   }
 
@@ -180,6 +221,8 @@ const clientOf = (req: Request) => ({
   ip: req.ip ?? null,
   userAgent: req.header('user-agent') ?? null,
 });
+const clientTypeOf = (req: Request) =>
+  isMobile(req) ? ('mobile' as const) : ('web' as const);
 
 function respond(
   req: Request,

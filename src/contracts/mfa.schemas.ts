@@ -28,3 +28,10 @@ export const MfaStatusResponseSchema = z.strictObject({
   recoveryCodesRemaining: z.number().int(),
 });
 export type MfaStatusResponse = z.infer<typeof MfaStatusResponseSchema>;
+
+/** Step-up for disabling MFA: a current TOTP code or an unused recovery code. */
+export const DisableTotpRequestSchema = z.union([
+  z.strictObject({ code: z.string().regex(/^\d{6}$/, 'a 6-digit code') }),
+  z.strictObject({ recoveryCode: z.string().min(1).max(64) }),
+]);
+export type DisableTotpRequest = z.infer<typeof DisableTotpRequestSchema>;

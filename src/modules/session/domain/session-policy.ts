@@ -1,4 +1,4 @@
-import { seconds } from '#src/shared/domain/duration.js';
+import { minutes, seconds } from '#src/shared/domain/duration.js';
 
 /**
  * Refresh-token rotation policy. Session lifetimes (idle/absolute) are deployment settings and
@@ -9,4 +9,11 @@ export const SESSION_POLICY = {
   maxPreviousRefreshHashes: 5,
   /** Two tabs refreshing at once: the loser presents prev[0] moments later. Not theft. */
   rotationGraceMs: seconds(10),
+} as const;
+
+/** Second-factor step of login (SD §3.5). */
+export const MFA_CHALLENGE_POLICY = {
+  ttlMs: minutes(5),
+  /** Attempts per challenge, counted before the code is checked. */
+  maxAttempts: 5,
 } as const;
