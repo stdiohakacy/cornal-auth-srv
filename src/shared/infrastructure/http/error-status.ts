@@ -43,6 +43,7 @@ export const ERROR_STATUS = {
   'MFA.ALREADY_ENROLLED': HttpStatus.CONFLICT,
   'MFA.NOT_ENROLLED': HttpStatus.NOT_FOUND,
   'MFA.INVALID_CODE': HttpStatus.UNAUTHORIZED,
+  'MFA.CHALLENGE_INVALID': HttpStatus.UNAUTHORIZED,
 } as const satisfies Record<ErrorCode, HttpStatus>;
 
 export const isErrorCode = (code: string): code is ErrorCode =>

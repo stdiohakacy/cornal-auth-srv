@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { DomainError } from '#src/shared/domain/domain-error.js';
 import type { Result } from '#src/shared/domain/result.js';
 import type { Session, SessionId } from '../domain/session.js';
@@ -91,8 +92,59 @@ export const toOrgClaims = ({
   ...claims
 }: OrgContext): OrgClaims => claims;
 
-/** MFA-enforcing orgs are only usable by sessions that proved a second factor. */
+/** MFA-enforcing orgs are only usable by sessions that proved a second factor (RFC 8176 `mfa`). */
 export const orgAllowedFor = (
   context: OrgContext,
   amr: readonly string[],
-): boolean => !context.mfaRequired || amr.includes('otp');
+): boolean => !context.mfaRequired || amr.includes('mfa');
+
+/** Password step done, second factor pending (Redis, short-lived). */
+export type MfaChallenge = {
+  readonly userId: string;
+  /** user.tokenVersion at the password step: a password change in between voids the challenge. */
+  readonly tokenVersion: number;
+};
+
+export const MFA_CHALLENGES = Symbol('MFA_CHALLENGES');
+export interface MfaChallengeStore {
+  create(
+    input: MfaChallenge & { readonly fingerprint: string },
+  ): Promise<{ challengeId: string; expiresInSeconds: number }>;
+  /** Counts the attempt first; undefined when unknown, expired, exhausted or from another device. */
+  attempt(
+    challengeId: string,
+    fingerprint: string,
+  ): Promise<MfaChallenge | undefined>;
+  /** Single use: deletes it. */
+  consume(challengeId: string): Promise<void>;
+}
+
+export const SECOND_FACTOR = Symbol('SECOND_FACTOR');
+/** The mfa module, seen from session (adapted from its façades in session-core.module.ts). */
+export interface SecondFactor {
+  isEnrolled(userId: string): Promise<boolean>;
+  verify(
+    input:
+      | {
+          readonly userId: string;
+          readonly code: string;
+          readonly recoveryCode?: undefined;
+        }
+      | {
+          readonly userId: string;
+          readonly recoveryCode: string;
+          readonly code?: undefined;
+        },
+  ): Promise<Result<{ method: 'totp' | 'recovery' }, DomainError>>;
+}
+
+export type ClientType = 'web' | 'mobile';
+
+/** Binds a challenge to the client that passed the password step. IP is left out (mobile networks). */
+export const deviceFingerprint = (
+  userAgent: string | null,
+  clientType: ClientType,
+): string =>
+  createHash('sha256')
+    .update(`${userAgent ?? ''}|${clientType}`)
+    .digest('hex');

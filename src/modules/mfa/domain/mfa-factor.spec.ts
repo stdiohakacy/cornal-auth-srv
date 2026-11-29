@@ -28,4 +28,21 @@ describe('MfaFactor', () => {
     ]);
     expect(() => factor.confirm(now)).toThrow(/already confirmed/);
   });
+
+  it('disable raises mfa.totp.disabled for a confirmed factor only', () => {
+    const pending = MfaFactor.enroll({ userId: 'u1', ...sealed, now });
+    expect(() => pending.disable(now)).toThrow(/not confirmed/);
+
+    const factor = MfaFactor.enroll({ userId: 'u1', ...sealed, now });
+    factor.confirm(now);
+    factor.pullEvents();
+    factor.disable(now);
+
+    expect(factor.pendingEvents).toMatchObject([
+      {
+        type: 'mfa.totp.disabled',
+        payload: { userId: 'u1', factorId: factor.id },
+      },
+    ]);
+  });
 });

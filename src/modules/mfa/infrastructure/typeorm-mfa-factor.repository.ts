@@ -78,6 +78,13 @@ export class TypeOrmMfaFactorRepository implements MfaFactorRepository {
     this.tx.track(factor);
   }
 
+  async remove(factor: MfaFactor): Promise<void> {
+    await this.tx
+      .requireManager()
+      .query('DELETE FROM mfa_factors WHERE id = $1', [factor.id]);
+    this.tx.track(factor);
+  }
+
   async consumeStep(factorId: MfaFactorId, step: number): Promise<boolean> {
     const [, affected]: [unknown, number] = await this.tx
       .requireManager()

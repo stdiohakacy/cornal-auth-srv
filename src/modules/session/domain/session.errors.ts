@@ -1,4 +1,8 @@
-import { OrgErrorCode, SessionErrorCode } from '#src/contracts/error-codes.js';
+import {
+  MfaErrorCode,
+  OrgErrorCode,
+  SessionErrorCode,
+} from '#src/contracts/error-codes.js';
 import { DomainError } from '#src/shared/domain/domain-error.js';
 
 /** Unknown, expired, revoked or reused credentials. One message for all: reveal nothing. */
@@ -48,5 +52,15 @@ export class OrgMfaRequiredError extends DomainError<
   readonly code = OrgErrorCode.MfaRequired;
   constructor() {
     super('This organization requires multi-factor authentication');
+  }
+}
+
+/** Unknown, expired, exhausted, used, from another device, or voided by a password change. */
+export class MfaChallengeInvalidError extends DomainError<
+  typeof MfaErrorCode.ChallengeInvalid
+> {
+  readonly code = MfaErrorCode.ChallengeInvalid;
+  constructor() {
+    super('The sign-in challenge is invalid or has expired; sign in again');
   }
 }

@@ -75,6 +75,18 @@ export class Organization extends AggregateRoot<
     this.props.authzEpoch += 1;
   }
 
+  /**
+   * Org-wide MFA policy. Turning it on bumps the epoch: tokens minted for sessions without a
+   * second factor go stale, and refresh/switch then refuse the org (orgAllowedFor).
+   * Returns whether anything changed.
+   */
+  requireMfa(required: boolean): boolean {
+    if (this.props.mfaRequired === required) return false;
+    this.props.mfaRequired = required;
+    if (required) this.bumpAuthzEpoch();
+    return true;
+  }
+
   get snapshot(): Readonly<OrganizationProps> {
     return this.props;
   }

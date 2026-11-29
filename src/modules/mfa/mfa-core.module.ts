@@ -8,9 +8,12 @@ import {
 } from '#src/shared/infrastructure/di/provide-class.js';
 import { TransactionContext } from '#src/shared/infrastructure/persistence/transaction-context.js';
 import { GetUserEmailsUseCase } from '../identity/application/get-user-emails.use-case.js';
+import { RevokeUserTokensUseCase } from '../identity/application/revoke-user-tokens.use-case.js';
 import { IdentityCoreModule } from '../identity/identity-core.module.js';
 import { ConfirmTotpEnrollmentUseCase } from './application/confirm-totp-enrollment.use-case.js';
+import { DisableTotpUseCase } from './application/disable-totp.use-case.js';
 import { GetMfaStatusUseCase } from './application/get-mfa-status.use-case.js';
+import { HasMfaUseCase } from './application/has-mfa.use-case.js';
 import {
   MFA_ACCOUNT_LABEL,
   MFA_FACTOR_REPOSITORY,
@@ -18,6 +21,8 @@ import {
   type MfaAccountLabel,
   RECOVERY_CODE_REPOSITORY,
   RECOVERY_CODES,
+  USER_TOKEN_REVOKER,
+  type UserTokenRevoker,
 } from './application/ports.js';
 import { StartTotpEnrollmentUseCase } from './application/start-totp-enrollment.use-case.js';
 import { VerifyMfaCodeUseCase } from './application/verify-mfa-code.use-case.js';
@@ -82,6 +87,22 @@ const VERIFY_DEPS = [
     ]),
     provideClass(ConfirmTotpEnrollmentUseCase, [...VERIFY_DEPS]),
     provideClass(VerifyMfaCodeUseCase, [...VERIFY_DEPS]),
+    provideClass(HasMfaUseCase, [MFA_FACTOR_REPOSITORY]),
+    {
+      provide: USER_TOKEN_REVOKER,
+      inject: [RevokeUserTokensUseCase],
+      useFactory: (useCase: RevokeUserTokensUseCase): UserTokenRevoker => ({
+        revoke: (userId, reason) => useCase.execute({ userId, reason }),
+      }),
+    },
+    provideClass(DisableTotpUseCase, [
+      MFA_FACTOR_REPOSITORY,
+      RECOVERY_CODE_REPOSITORY,
+      VerifyMfaCodeUseCase,
+      USER_TOKEN_REVOKER,
+      UNIT_OF_WORK,
+      CLOCK,
+    ]),
     provideClass(GetMfaStatusUseCase, [
       MFA_FACTOR_REPOSITORY,
       RECOVERY_CODE_REPOSITORY,
@@ -92,6 +113,8 @@ const VERIFY_DEPS = [
     ConfirmTotpEnrollmentUseCase,
     GetMfaStatusUseCase,
     VerifyMfaCodeUseCase,
+    HasMfaUseCase,
+    DisableTotpUseCase,
   ],
 })
 export class MfaCoreModule {}

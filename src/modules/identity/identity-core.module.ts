@@ -29,6 +29,7 @@ import {
 } from './application/ports.js';
 import { NotifyRegistrationAttemptUseCase } from './application/notify-registration-attempt.use-case.js';
 import { RevocationCoreModule } from '../revocation/revocation-core.module.js';
+import { RevokeUserTokensUseCase } from './application/revoke-user-tokens.use-case.js';
 import { ChangePasswordUseCase } from './application/change-password.use-case.js';
 import { GetUserAuthStateUseCase } from './application/get-user-auth-state.use-case.js';
 import { GetUserEmailsUseCase } from './application/get-user-emails.use-case.js';
@@ -175,6 +176,11 @@ import { TypeOrmUserRepository } from './infrastructure/typeorm-user.repository.
       CLOCK,
       REVOCATION_ISSUER,
     ]),
+    provideClass(RevokeUserTokensUseCase, [
+      USER_REPOSITORY,
+      UNIT_OF_WORK,
+      REVOCATION_ISSUER,
+    ]),
     provideClass(RequestPasswordResetUseCase, [
       USER_REPOSITORY,
       UNIT_OF_WORK,
@@ -217,6 +223,7 @@ import { TypeOrmUserRepository } from './infrastructure/typeorm-user.repository.
     NotifyPasswordChangedUseCase,
     GetUserAuthStateUseCase,
     ChangePasswordUseCase,
+    RevokeUserTokensUseCase,
     GetUserEmailsUseCase,
     IssueOrgInvitationUseCase,
     ConsumeOrgInvitationUseCase,

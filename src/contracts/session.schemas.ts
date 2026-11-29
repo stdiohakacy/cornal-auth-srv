@@ -23,6 +23,34 @@ export const TokenResponseSchema = z.strictObject({
 });
 export type TokenResponse = z.infer<typeof TokenResponseSchema>;
 
+/** Password accepted, second factor pending: finish with POST /auth/mfa/verify. No tokens yet. */
+export const MfaChallengeResponseSchema = z.strictObject({
+  mfaRequired: z.literal(true),
+  challengeId: z.string(),
+  /** Seconds the challenge stays valid (5 attempts at most). */
+  expiresIn: z.number().int().positive(),
+});
+export type MfaChallengeResponse = z.infer<typeof MfaChallengeResponseSchema>;
+
+export const LoginResponseSchema = z.union([
+  TokenResponseSchema,
+  MfaChallengeResponseSchema,
+]);
+export type LoginResponse = z.infer<typeof LoginResponseSchema>;
+
+const ChallengeIdSchema = z.string().min(1).max(128);
+export const VerifyMfaRequestSchema = z.union([
+  z.strictObject({
+    challengeId: ChallengeIdSchema,
+    code: z.string().regex(/^\d{6}$/, 'a 6-digit code'),
+  }),
+  z.strictObject({
+    challengeId: ChallengeIdSchema,
+    recoveryCode: z.string().min(1).max(64),
+  }),
+]);
+export type VerifyMfaRequest = z.infer<typeof VerifyMfaRequestSchema>;
+
 export const SessionInfoResponseSchema = z.strictObject({
   userId: z.string(),
   sessionId: z.string(),

@@ -322,7 +322,13 @@ Ref: SD§1.1–1.3
 
 Ref: SD§3.5
 
-> **8a done** (plan `2026-11-28-phase-8a-mfa-enrollment.md`): TOTP core, encrypted secrets, enrollment and recovery codes. 8b (login challenge, `/auth/mfa/verify`, disable with step-up, `mfa_required` end to end) is open.
+> ✅ **8a + 8b done.**
+> - Plans: `2026-11-28-phase-8a-mfa-enrollment.md` and `2026-11-28-phase-8b-mfa-login.md`.
+> - 8b rulings:
+>   - `amr` follows RFC 8176: TOTP = `pwd,otp,mfa`, recovery code = `pwd,mfa`; MFA orgs check `mfa`;
+>   - login returns `{mfaRequired, challengeId, expiresIn}` for enrolled users;
+>   - `PATCH /iam/orgs/:orgId/settings` (`org:manage`) was added so `mfa_required` can be turned on;
+>   - `mfa.totp.disabled` stays in-process until P10.
 > Rulings:
 > - enrollment state comes from `mfa_factors`, and `users.mfa_enabled` is unused;
 > - `mfa.totp.enrolled` stays in-process until the P10 audit consumer registers it.
@@ -336,8 +342,11 @@ Ref: SD§3.5
 - [x] Anti-replay with `UPDATE … WHERE last_used_step < $step`. Recovery codes are single use (`used_at IS NULL`). The façade `VerifyMfaCodeUseCase` serves 8b.
 
 **8b**
-- [ ] MFA challenge in Redis (5 min, 5 attempts, bound to `userId` + device fingerprint). Plug it into `Login` from P4, with `POST /auth/mfa/verify`.
-- [ ] Disabling MFA requires step-up, bumps `token_version` and writes an audit event. Honour `org.mfa_required` on login and switch-org.
+- [x] MFA challenge in Redis (5 min, 5 attempts counted before the check, bound to `userId` + sha256(user agent | client type)). `Login` returns it, and `POST /auth/mfa/verify` finishes the login.
+  - A password change in between voids the challenge.
+  - Redis stores only the hash of the challenge id.
+- [x] Disabling MFA (`DELETE /iam/me/mfa/totp`) requires step-up (a current code or a recovery code). In one transaction it deletes the factor and the codes, bumps `token_version` with a `user` revocation, and raises `mfa.totp.disabled` (for audit in P10).
+- [x] `org.mfa_required` is honoured on login, verify, switch-org and refresh. `PATCH /iam/orgs/:orgId/settings` turns it on, with an epoch bump and an `org` revocation, so the org tokens of sessions without a second factor stop working within 1s.
 
 **Done when:**
 - [x] The RFC vectors pass.

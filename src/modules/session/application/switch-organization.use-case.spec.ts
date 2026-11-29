@@ -71,7 +71,7 @@ describe('SwitchOrganizationUseCase', () => {
     expect(session.snapshot.activeOrgId).toBeNull();
   });
 
-  it('mfa_required org without otp in amr → MfaRequired', async () => {
+  it('mfa_required org without mfa in amr → MfaRequired', async () => {
     const { orgs, switchTo } = await setup();
     orgs.contexts.set('u1:org-1', { ...ORG_CONTEXT, mfaRequired: true });
 
