@@ -20,6 +20,10 @@ import { NatsClient } from '../nats/nats-client.js';
 import { NatsModule } from '../nats/nats.module.js';
 import { AuditedEvents } from './audited-events.js';
 import { OutboxTopics } from './outbox-topics.js';
+import {
+  READ_DATA_SOURCE,
+  readDataSourceProviders,
+} from './read-data-source.js';
 import { TransactionContext } from './transaction-context.js';
 import { TypeOrmUnitOfWork } from './typeorm-unit-of-work.js';
 
@@ -70,6 +74,7 @@ import { TypeOrmUnitOfWork } from './typeorm-unit-of-work.js';
     },
     { provide: UNIT_OF_WORK, useClass: TypeOrmUnitOfWork },
     OutboxDeadLetterAlerts,
+    ...readDataSourceProviders,
     {
       provide: PostgresOutboxStore,
       inject: [DataSource, OutboxStorage],
@@ -86,6 +91,7 @@ import { TypeOrmUnitOfWork } from './typeorm-unit-of-work.js';
     OutboxTopics,
     AuditedEvents,
     AUDIT_RECORDER,
+    READ_DATA_SOURCE,
   ],
 })
 export class PersistenceModule implements OnModuleInit {

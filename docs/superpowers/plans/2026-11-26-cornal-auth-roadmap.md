@@ -371,7 +371,7 @@ Ref: SD§3.5
 - [x] Matching email that is unverified on one side → no link.
 - [x] Unlinking the last remaining method → rejected.
 
-## Phase 10 — Audit
+## Phase 10 — Audit ✅
 
 Ref: SD§2.3, SD§3.3
 
@@ -384,17 +384,17 @@ Ref: SD§2.3, SD§3.3
   - Login success and failure, password change, MFA on and off.
   - Session revocation, reuse detected.
   - Role and membership changes, account linking.
-- [ ] Partition maintenance job:
+- [x] Partition maintenance job:
   - Create partitions 2 months ahead.
   - Alert when `audit_logs_default` is not empty.
   - Detach partitions older than 13 months.
-- [ ] `GET /iam/orgs/:orgId/audit` (replica, cursor pagination, `audit:read`).
+- [x] `GET /iam/orgs/:orgId/audit` (replica, cursor pagination, `audit:read`).
 
-> 10a done — plan `2026-11-29-phase-10a-audit-pipeline.md`; 10b = partition job + audit query API.
+> 10a done — plan `2026-11-29-phase-10a-audit-pipeline.md`; 10b done — plan `2026-11-29-phase-10b-audit-query.md`.
 
 **Done when:**
 - [x] Each event type in the requirements produces exactly one audit row, even when the consumer runs twice.
-- The query uses `audit_logs_org_idx` (check with `EXPLAIN`).
+- [x] The query uses `audit_logs_org_idx` (check with `EXPLAIN`; `test/integration/audit-query.int-spec.ts`).
 
 ## Phase 11 — Ops & NFR verification
 

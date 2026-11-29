@@ -24,6 +24,7 @@ export const RATE_LIMITS = {
   mfaConfirm: { ip: { limit: 20, ttl: minutes(15) } },
   mfaVerify: { ip: { limit: 30, ttl: MINUTE_MS } },
   oidc: { ip: { limit: 30, ttl: MINUTE_MS } },
+  audit: { ip: { limit: 120, ttl: MINUTE_MS } },
   login: {
     ip: { limit: 20, ttl: MINUTE_MS },
     email: { limit: 10, ttl: minutes(15) },
