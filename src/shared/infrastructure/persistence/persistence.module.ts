@@ -44,7 +44,10 @@ import { TypeOrmUnitOfWork } from './typeorm-unit-of-work.js';
         synchronize: false,
         migrationsRun: false,
         retryAttempts: 3,
-        extra: { max: config.DB_POOL_MAX },
+        extra: {
+          max: config.DB_POOL_MAX,
+          connectionTimeoutMillis: config.DB_CONNECT_TIMEOUT_MS,
+        },
       }),
     }),
     NatsModule,

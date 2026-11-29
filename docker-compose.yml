@@ -154,7 +154,9 @@ services:
     environment:
       AGENT_PORT: '9191'
       AGENT_WORKERS: '2'
-      AGENT_ADMIN_PORT: '9902'
+      # off the gateway agent's host ports (9901 admin, 9902 metrics)
+      AGENT_ADMIN_PORT: '9904'
+      AGENT_METRICS_PORT: '9905'
       AUTH_API_URL: http://host.docker.internal:3901
       INTERNAL_API_TOKEN: ${GATEWAY_INTERNAL_TOKEN:-gateway-internal-token-000000000000000}
       REDIS_URL: redis://redis-gw:6379
@@ -164,11 +166,12 @@ services:
     extra_hosts: ['host.docker.internal:host-gateway']
     ports:
       - '9191:9191'
-      - '9902:9902'
+      - '9904:9904'
+      - '9905:9905'
     depends_on:
       authz-agent: { condition: service_healthy } # builds the shared image first
     healthcheck:
-      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:9902/livez']
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:9904/livez']
       interval: 2s
       timeout: 3s
       retries: 30
@@ -178,6 +181,8 @@ services:
     image: grafana/k6:2.3.0
     volumes:
       - ./bench/k6:/bench:ro
+      - ./bench/results:/results
+    extra_hosts: ['host.docker.internal:host-gateway']
 
 volumes:
   postgres-data:

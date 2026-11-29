@@ -103,7 +103,7 @@ try {
   );
   // fresh agents: the throwaway kid is unknown to any agent started before this run
   compose('restart', 'authz-agent', 'authz-agent-tcp');
-  await waitFor('http://localhost:9902/readyz', 'bench agent');
+  await waitFor('http://localhost:9904/readyz', 'bench agent');
   await waitFor('http://localhost:9901/readyz', 'gateway agent');
 
   for (const script of ['agent.js', 'envoy.js']) {

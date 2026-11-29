@@ -23,3 +23,46 @@ export const isForeignKeyViolation = (
   error: unknown,
   constraint?: string,
 ): boolean => isPgError(error, FOREIGN_KEY_VIOLATION, constraint);
+
+/** Socket-level failures reaching PostgreSQL (or PgBouncer). */
+const NETWORK_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EPIPE',
+]);
+/** SQLSTATE classes 08 (connection exception), 57P0x (shutdown / starting up), 53300 (too many connections). */
+const OUTAGE_SQLSTATE = /^(08\d{3}|57P0[1-4]|53300)$/;
+const OUTAGE_MESSAGE =
+  /Connection terminated|timeout exceeded when trying to connect|Connection ended/i;
+
+function looksUnavailable(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code: unknown = 'code' in error ? error.code : undefined;
+  if (
+    typeof code === 'string' &&
+    (NETWORK_CODES.has(code) || OUTAGE_SQLSTATE.test(code))
+  )
+    return true;
+  return OUTAGE_MESSAGE.test(error.message);
+}
+
+/**
+ * True when the database could not be reached or is shutting down / starting up: a temporary
+ * outage (→ 503 + Retry-After), not a bug. Query and constraint errors stay false.
+ */
+export function isDatabaseUnavailable(error: unknown): boolean {
+  if (error instanceof QueryFailedError) {
+    const driverError: unknown = error.driverError;
+    return looksUnavailable(driverError) || looksUnavailable(error);
+  }
+  if (looksUnavailable(error)) return true;
+  // TypeORM sometimes wraps the driver error once
+  return (
+    error instanceof Error &&
+    error.cause !== undefined &&
+    looksUnavailable(error.cause)
+  );
+}

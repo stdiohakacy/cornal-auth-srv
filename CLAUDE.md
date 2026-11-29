@@ -21,6 +21,7 @@ Auth service của hệ thống microservices cornal.
 - authz-agent: `pnpm build && pnpm agent:start` (`dist/agent/main.js`, không Nest/DB; cần `AUTH_API_URL`, `INTERNAL_API_TOKEN`, `REDIS_URL`; probe `:9901/readyz`; chỉ nạp file env qua `AGENT_ENV_FILE`)
 - Gateway: `docker compose --profile gateway up -d --build --wait` (Envoy :8080 → authz-agent qua UDS → echo; auth-srv chạy trên host :3901) · `pnpm build && pnpm test:gateway` · `pnpm bench:agent` (k6 10k RPS, cần profile gateway + bench)
 - Metrics: auth-srv `GET /metrics` trên `METRICS_PORT` (mặc định 9464, `0` = tắt) · agent trên `AGENT_METRICS_PORT` (9902) · danh mục `docs/ops/metrics.md` · ma trận test bảo mật `docs/security-test-matrix.md`
+- Tải: `pnpm build && pnpm bench:auth` (login 150 RPS + refresh 250 RPS, DB riêng `cornal_auth_bench`, cần profile gateway) · Chaos: `pnpm test:chaos` (cần profile gateway; dừng/bật lại postgres, redis, nats — chạy riêng, không nằm trong `test:all`) · báo cáo `docs/ops/nfr-report.md`
 - Node 24 (`.nvmrc`); env mẫu ở `.env.example` (`main.ts` tự nạp `.env` nếu có)
 
 ## Quy ước

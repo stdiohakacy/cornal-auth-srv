@@ -27,14 +27,16 @@
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "vitest run --project e2e",
     "test:int": "vitest run --project integration --passWithNoTests",
-    "test:all": "vitest run",
+    "test:all": "vitest run --project unit --project integration --project e2e --project gateway",
     "db:migrate": "node dist/database/migrate.js",
     "db:revert": "node dist/database/migrate.js --revert",
     "keys:generate": "node scripts/generate-signing-key.mjs",
     "openapi:export": "node dist/openapi/export-openapi.js",
     "agent:start": "node dist/agent/main.js",
     "test:gateway": "vitest run --project gateway",
-    "bench:agent": "node scripts/bench/run-bench.mjs"
+    "test:chaos": "vitest run --project chaos",
+    "bench:agent": "node scripts/bench/run-bench.mjs",
+    "bench:auth": "node scripts/bench/run-auth-bench.mjs"
   },
   "dependencies": {
     "@nats-io/jetstream": "3.4.0",

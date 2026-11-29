@@ -93,6 +93,13 @@ export const EnvSchema = z
     DATABASE_REPLICA_URL: z.url().optional(),
     /** Per-pod pool size. Keep small: PgBouncer multiplexes onto ~40 server connections. */
     DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(5),
+    /** Give up opening a connection after this long (unreachable DB → fast 503, not a hang). */
+    DB_CONNECT_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(100)
+      .max(60_000)
+      .default(2000),
     /** Disable only in tests or in a consumer-only deployment. */
     OUTBOX_RELAY_ENABLED: z
       .enum(['true', 'false'])
