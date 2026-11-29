@@ -60,10 +60,10 @@ export class UpdateRoleUseCase {
         );
         if (!allowed.ok) return allowed;
 
-        if (input.name !== undefined) role.rename(input.name);
-        const permissionsChanged = input.permissions
-          ? role.setPermissions(input.permissions)
-          : false;
+        const { permissionsChanged } = role.update({
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.permissions ? { permissions: input.permissions } : {}),
+        });
         await this.roles.save(role);
         if (permissionsChanged) {
           // orgId comes from the route and matched the token's org in PermissionsGuard

@@ -34,6 +34,8 @@ const rotate = (
 
 const later = (ms: number) => new Date(now.getTime() + ms);
 
+const NOW_FOR_AUDIT = new Date('2026-11-29T10:00:00Z');
+
 describe('Session', () => {
   it('start raises session.started', () => {
     const session = started();
@@ -42,6 +44,30 @@ describe('Session', () => {
       'session.started',
     ]);
     expect(session.snapshot.amr).toEqual(['pwd']);
+  });
+
+  it('session.started carries the amr and the org it was scoped to (login audit)', () => {
+    const scoped = Session.start({
+      userId: 'u1',
+      refreshHash: 'h',
+      now: NOW_FOR_AUDIT,
+      idleTtlMs: 60_000,
+      absoluteTtlMs: 120_000,
+      amr: ['pwd', 'otp', 'mfa'],
+      ip: null,
+      userAgent: null,
+      activeOrgId: 'org-1',
+    });
+
+    expect(scoped.pendingEvents[0]?.payload).toEqual({
+      userId: 'u1',
+      orgId: 'org-1',
+      amr: ['pwd', 'otp', 'mfa'],
+    });
+    expect(started().pendingEvents[0]?.payload).toEqual({
+      userId: 'u1',
+      amr: ['pwd'],
+    });
   });
 
   it('rotate with current hash moves it to prev and extends idle', () => {

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { RecordingAuditRecorder } from '#src/shared/application/audit.test-support.js';
 import { err } from '#src/shared/domain/result.js';
 import { ServiceBusyError } from '#src/shared/domain/service-busy.error.js';
 import {
@@ -17,6 +19,7 @@ function setup() {
   const users = new InMemoryUserRepository();
   const counter = new InMemoryAttemptCounter();
   const { hasher, verify } = fakeHasher();
+  const audit = new RecordingAuditRecorder();
   const useCase = new VerifyCredentialsUseCase(
     users,
     hasher,
@@ -24,8 +27,9 @@ function setup() {
     passthroughUow,
     fixedClock,
     DUMMY,
+    audit,
   );
-  return { users, counter, verify, useCase };
+  return { users, counter, verify, useCase, audit };
 }
 
 describe('VerifyCredentialsUseCase', () => {
@@ -148,6 +152,64 @@ describe('VerifyCredentialsUseCase', () => {
     ).toMatchObject({
       ok: false,
       error: { code: 'COMMON.SERVICE_UNAVAILABLE' },
+    });
+  });
+
+  describe('audit', () => {
+    it('wrong password records login_failed with the user', async () => {
+      const { users, useCase, audit } = setup();
+      const user = users.seed('a@b.co');
+
+      await useCase.execute({ email: 'a@b.co', password: 'wrong-password-1' });
+
+      expect(audit.entries).toEqual([
+        {
+          action: 'session.login_failed',
+          outcome: 'failure',
+          subjectUserId: user.id,
+          metadata: { reason: 'invalid_credentials' },
+        },
+      ]);
+    });
+
+    it('unknown email records login_failed with emailHash and no subject', async () => {
+      const { useCase, audit } = setup();
+
+      await useCase.execute({ email: ' Nobody@B.co ', password: PASSWORD });
+
+      expect(audit.entries).toEqual([
+        {
+          action: 'session.login_failed',
+          outcome: 'failure',
+          subjectUserId: null,
+          metadata: {
+            reason: 'invalid_credentials',
+            emailHash: createHash('sha256').update('nobody@b.co').digest('hex'),
+          },
+        },
+      ]);
+    });
+
+    it('locked account records reason account_locked', async () => {
+      const { users, useCase, audit } = setup();
+      const user = users.seed('l@b.co');
+      user.lock(NOW, 60_000);
+
+      await useCase.execute({ email: 'l@b.co', password: PASSWORD });
+
+      expect(audit.entries).toMatchObject([
+        { subjectUserId: user.id, metadata: { reason: 'account_locked' } },
+      ]);
+    });
+
+    it('success records nothing', async () => {
+      const { users, useCase, audit } = setup();
+      users.seed('ok@b.co');
+
+      expect(
+        (await useCase.execute({ email: 'ok@b.co', password: PASSWORD })).ok,
+      ).toBe(true);
+      expect(audit.entries).toEqual([]);
     });
   });
 });

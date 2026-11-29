@@ -35,6 +35,7 @@ Sources: `../CORNAL_AUTH_ARCHITECTURE_PLAYBOOK.md`, `../CORNAL_AUTH_SYSTEM_DESIG
 - Every write inside uow.run(); returning err() rolls back. Repositories: optimistic UPDATE ... WHERE version, then markPersisted() + track().
 - Side effects after commit only via @nestjs/outbox (stable consumer names; processInTransaction for DB writes).
 - An event reaches the outbox only if its topic is registered in OutboxTopics (module onModuleInit). Adding a consumer = register its topic; unhandled keyed messages block their aggregate's queue.
+- Audit: a module registers its sensitive event types in `AuditedEvents` (onModuleInit); the UoW then also writes an `audit.<type>` copy (own UUIDv7 id = audit_logs id, `key: null`, request metadata in `x-request-id`/`x-actor-id`/`x-ip`/`x-user-agent` headers). The outbox routes `audit.*` to `JetStreamTransport` (NATS stream `AUDIT_STREAM`); the worker's `audit-writer` stores batches (≤ 500 / ≤ 200 ms) with one `INSERT … ON CONFLICT DO NOTHING`. Events without an aggregate (failed logins) go through `AUDIT_RECORDER`. Never put secrets or raw guessed emails in audit metadata.
 - Raw secrets (tokens, codes) never enter the outbox: emit an event, let the worker mint the secret and send it.
 - Authorization changes call `REVOCATION_ISSUER.issue()` inside `uow.run()` (kind + new version, `null` = outright), only when something actually changed; never revoke on lockout.
 - Slow work (Argon2, HTTP calls) outside uow.run(). Login order: rate limit → HashAdmissionGate → Argon2 → short tx.

@@ -13,13 +13,17 @@ import {
 } from '../../src/shared/domain/domain-event.js';
 import { err, ok } from '../../src/shared/domain/result.js';
 import { ConcurrencyConflictError } from '../../src/shared/domain/concurrency-conflict.error.js';
+import { AuditedEvents } from '../../src/shared/infrastructure/persistence/audited-events.js';
 import { OutboxTopics } from '../../src/shared/infrastructure/persistence/outbox-topics.js';
 import { TransactionContext } from '../../src/shared/infrastructure/persistence/transaction-context.js';
 import { RequestContext } from '../../src/shared/infrastructure/request-context/request-context.js';
 import { createPersistenceApp } from './support/persistence-app.js';
 
 type CounterEvent = DomainEvent<
-  'test.counter.incremented' | 'test.counter.audited',
+  | 'test.counter.incremented'
+  | 'test.counter.audited'
+  | 'test.counter.reset'
+  | 'test.counter.ignored',
   { by: number }
 >;
 
@@ -44,7 +48,29 @@ class Counter extends AggregateRoot<string, { value: number }, CounterEvent> {
       }),
     );
   }
-  /** Raises an event no consumer subscribes to. */
+  /** Raises an event that is both published and audited. */
+  reset(): void {
+    this.raise(
+      createEvent({
+        type: 'test.counter.reset',
+        aggregateType: 'Counter',
+        aggregateId: this.id,
+        payload: { by: 0 },
+      }),
+    );
+  }
+  /** Raises an event nobody consumes or audits. */
+  ignore(): void {
+    this.raise(
+      createEvent({
+        type: 'test.counter.ignored',
+        aggregateType: 'Counter',
+        aggregateId: this.id,
+        payload: { by: 0 },
+      }),
+    );
+  }
+  /** Raises an event that is audited only. */
   audit(): void {
     this.raise(
       createEvent({
@@ -105,10 +131,15 @@ describe('TypeOrmUnitOfWork (integration)', () => {
         .n,
     );
   const messages = async (): Promise<
-    { topic: string; key: string; headers: Record<string, string> }[]
+    {
+      id: string;
+      topic: string;
+      key: string | null;
+      headers: Record<string, string>;
+    }[]
   > =>
     dataSource.query(
-      'SELECT topic, key, headers FROM nest_outbox.messages ORDER BY seq',
+      'SELECT id, topic, key, headers FROM nest_outbox.messages ORDER BY seq',
     );
 
   beforeAll(async () => {
@@ -116,7 +147,12 @@ describe('TypeOrmUnitOfWork (integration)', () => {
     dataSource = moduleRef.get(DataSource);
     uow = moduleRef.get<UnitOfWork>(UNIT_OF_WORK);
     repo = new CounterRepository(dataSource, moduleRef.get(TransactionContext));
-    moduleRef.get(OutboxTopics).register('test.counter.incremented');
+    moduleRef
+      .get(OutboxTopics)
+      .register('test.counter.incremented', 'test.counter.reset');
+    moduleRef
+      .get(AuditedEvents)
+      .register('test.counter.reset', 'test.counter.audited');
     await dataSource.query(
       'CREATE TABLE IF NOT EXISTS it_counters (id uuid PRIMARY KEY, value int NOT NULL, version int NOT NULL)',
     );
@@ -221,7 +257,7 @@ describe('TypeOrmUnitOfWork (integration)', () => {
     await uow.run(async () => {
       const counter = Counter.create(randomUUIDv7());
       counter.increment(1);
-      counter.audit();
+      counter.ignore();
       await repo.save(counter);
       return ok(undefined);
     });
@@ -261,5 +297,53 @@ describe('TypeOrmUnitOfWork (integration)', () => {
       'x-request-id': 'req-abcdef12',
       'x-actor-id': 'user-1',
     });
+  });
+
+  it('an audited event also writes an audit.<type> copy with its own id, no key and the request headers', async () => {
+    const ctx = moduleRef.get(RequestContext);
+    const id = randomUUIDv7();
+
+    await ctx.run(
+      {
+        requestId: 'req-audit-1',
+        ip: '10.0.0.7',
+        userAgent: 'ua-1',
+        actorId: 'user-9',
+      },
+      () =>
+        uow.run(async () => {
+          const counter = Counter.create(id);
+          counter.reset();
+          await repo.save(counter);
+          return ok(undefined);
+        }),
+    );
+
+    const [local, audit] = await messages();
+    expect(local).toMatchObject({ topic: 'test.counter.reset', key: id });
+    expect(audit).toMatchObject({
+      topic: 'audit.test.counter.reset',
+      key: null,
+      headers: {
+        'x-request-id': 'req-audit-1',
+        'x-actor-id': 'user-9',
+        'x-ip': '10.0.0.7',
+        'x-user-agent': 'ua-1',
+      },
+    });
+    expect(audit?.id).not.toBe(local?.id);
+  });
+
+  it('an audited but unpublished event writes only the audit copy', async () => {
+    await uow.run(async () => {
+      const counter = Counter.create(randomUUIDv7());
+      counter.audit();
+      await repo.save(counter);
+      return ok(undefined);
+    });
+
+    expect((await messages()).map((m) => [m.topic, m.key])).toEqual([
+      ['audit.test.counter.audited', null],
+    ]);
   });
 });

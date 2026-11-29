@@ -1,3 +1,4 @@
+import { RecordingAuditRecorder } from '#src/shared/application/audit.test-support.js';
 import {
   AlreadyLinkedError,
   ExternalIdentityTakenError,
@@ -30,6 +31,7 @@ function setup() {
   const identities = new InMemoryFederatedIdentities();
   const accounts = new FakeUserAccounts();
   const sessions = new FakeSessionStarter();
+  const audit = new RecordingAuditRecorder();
   const useCase = new CompleteGoogleAuthorizationUseCase(
     provider,
     states,
@@ -39,6 +41,7 @@ function setup() {
     sessions,
     passthroughUow,
     clockAt(NOW),
+    audit,
   );
   const begin = (intent: OidcIntent = { kind: 'login' }) =>
     states.save('st', {
@@ -76,6 +79,7 @@ function setup() {
     identities,
     accounts,
     sessions,
+    audit,
     begin,
     complete,
     existing,
@@ -300,6 +304,61 @@ describe('CompleteGoogleAuthorizationUseCase', () => {
       t.provider.enabled = false;
 
       expect(errorOf(await t.complete())).toBeInstanceOf(ProviderDisabledError);
+    });
+  });
+
+  describe('audit', () => {
+    it('AccountExists on login records a federated login_failed with the matched user', async () => {
+      const t = setup();
+      const user = t.accounts.add({ email: 'a@b.co', emailVerified: false });
+      await t.begin();
+
+      await t.complete();
+
+      expect(t.audit.entries).toEqual([
+        {
+          action: 'session.login_failed',
+          outcome: 'failure',
+          subjectUserId: user.userId,
+          metadata: {
+            reason: 'federated',
+            code: 'FEDERATION.ACCOUNT_EXISTS',
+          },
+        },
+      ]);
+    });
+
+    it('a known subject that cannot sign in is attributed to its user', async () => {
+      const t = setup();
+      const user = t.accounts.add({ email: 'a@b.co', canAuthenticate: false });
+      await t.existing(user.userId);
+      await t.begin();
+
+      await t.complete();
+
+      expect(t.audit.entries).toMatchObject([
+        { subjectUserId: user.userId, metadata: { reason: 'federated' } },
+      ]);
+    });
+
+    it('StateInvalid records nothing', async () => {
+      const t = setup();
+
+      await t.complete({ state: 'nope' });
+
+      expect(t.audit.entries).toEqual([]);
+    });
+
+    it('a successful sign-in and a link failure record nothing', async () => {
+      const t = setup();
+      t.accounts.add({ email: 'a@b.co' });
+      await t.begin();
+      await t.complete();
+      const other = t.accounts.add({ email: 'x@b.co' });
+      await t.begin({ kind: 'link', userId: other.userId });
+      await t.complete();
+
+      expect(t.audit.entries).toEqual([]);
     });
   });
 

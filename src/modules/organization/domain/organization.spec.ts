@@ -127,3 +127,22 @@ describe('Organization.requireMfa', () => {
     expect(o.snapshot).toMatchObject({ mfaRequired: false, authzEpoch: 1 });
   });
 });
+
+describe('Organization audit events', () => {
+  it('requireMfa raises settings_changed only when it changed', () => {
+    const slug = Slug.create('acme');
+    if (!slug.ok) throw new Error('slug');
+    const o = Organization.create({ name: 'Acme', slug: slug.value, now });
+    o.pullEvents();
+
+    o.requireMfa(true);
+    o.requireMfa(true);
+
+    expect(o.pendingEvents).toMatchObject([
+      {
+        type: 'organization.settings_changed',
+        payload: { orgId: o.id, mfaRequired: true },
+      },
+    ]);
+  });
+});

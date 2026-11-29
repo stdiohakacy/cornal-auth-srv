@@ -38,6 +38,7 @@ export class DeleteRoleUseCase {
           if (!role) return err(new RoleNotFoundError());
           const allowed = ensureCanTouch(actor.value, role.permissions.items);
           if (!allowed.ok) return allowed;
+          role.remove();
           await this.roles.delete(role);
           return ok(undefined);
         },

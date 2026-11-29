@@ -108,6 +108,16 @@ export const EnvSchema = z
       .transform((value) => value === 'true'),
     REDIS_URL: z.url(),
     NATS_URL: z.url(),
+    /** Worker role: run the audit writer loop. Off in tests (they drive one batch at a time). */
+    AUDIT_WRITER_ENABLED: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((value) => value === 'true'),
+    /** JetStream stream holding `audit.>` messages until the audit writer stores them. */
+    AUDIT_STREAM: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .default('AUDIT'),
     /** Base URL of the frontend page that receives `?token=` from the verification email. */
     EMAIL_VERIFICATION_URL: z
       .url()

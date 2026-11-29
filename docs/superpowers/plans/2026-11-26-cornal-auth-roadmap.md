@@ -375,12 +375,12 @@ Ref: SD§3.5
 
 Ref: SD§2.3, SD§3.3
 
-- [ ] NATS JetStream transport for the outbox (`ClientProxyTransport`), with a `route` for `audit.*` and the domain events other services need.
-- [ ] `AuditRecorder` for events that have no aggregate (failed logins), which also writes to the outbox.
-- [ ] `audit-writer` consumer:
+- [x] NATS JetStream transport for the outbox, with a `route` for `audit.*` (10a: a hand-written `JetStreamTransport` with `js.publish` + `Nats-Msg-Id`, since `ClientProxyTransport` over `ClientNats` is core NATS without broker acks). Domain events for other services: when a consumer service exists.
+- [x] `AuditRecorder` for events that have no aggregate (failed logins), which also writes to the outbox.
+- [x] `audit-writer` consumer:
   - Batches of ≤ 500 rows or ≤ 200ms, multi-row `INSERT … ON CONFLICT DO NOTHING`.
   - Metadata comes from outbox headers.
-- [ ] Map **every** sensitive event in the requirements:
+- [x] Map **every** sensitive event in the requirements:
   - Login success and failure, password change, MFA on and off.
   - Session revocation, reuse detected.
   - Role and membership changes, account linking.
@@ -390,8 +390,10 @@ Ref: SD§2.3, SD§3.3
   - Detach partitions older than 13 months.
 - [ ] `GET /iam/orgs/:orgId/audit` (replica, cursor pagination, `audit:read`).
 
+> 10a done — plan `2026-11-29-phase-10a-audit-pipeline.md`; 10b = partition job + audit query API.
+
 **Done when:**
-- Each event type in the requirements produces exactly one audit row, even when the consumer runs twice.
+- [x] Each event type in the requirements produces exactly one audit row, even when the consumer runs twice.
 - The query uses `audit_logs_org_idx` (check with `EXPLAIN`).
 
 ## Phase 11 — Ops & NFR verification

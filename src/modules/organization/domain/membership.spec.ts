@@ -64,4 +64,49 @@ describe('Membership changes', () => {
     expect(m.isActive).toBe(true);
     expect(m.authzVersion).toBe(2);
   });
+
+  describe('audit events', () => {
+    const types = (m: Membership) => m.pullEvents().map((e) => e.type);
+
+    it('replaceRoles raises member_roles_changed once per real change', () => {
+      const m = member();
+
+      m.replaceRoles([r('role-member')]);
+      expect(types(m)).toEqual([]);
+      m.replaceRoles([r('role-admin')]);
+      expect(m.pendingEvents).toMatchObject([
+        {
+          type: 'organization.member_roles_changed',
+          payload: { orgId: 'org-1', userId: 'u1', roleIds: ['role-admin'] },
+        },
+      ]);
+    });
+
+    it('suspend / reactivate raise once per transition', () => {
+      const m = member();
+
+      m.suspend();
+      m.suspend();
+      m.reactivate();
+      m.reactivate();
+
+      expect(types(m)).toEqual([
+        'organization.member_suspended',
+        'organization.member_reactivated',
+      ]);
+    });
+
+    it('remove raises member_removed', () => {
+      const m = member();
+
+      m.remove();
+
+      expect(m.pendingEvents).toMatchObject([
+        {
+          type: 'organization.member_removed',
+          payload: { orgId: 'org-1', userId: 'u1' },
+        },
+      ]);
+    });
+  });
 });

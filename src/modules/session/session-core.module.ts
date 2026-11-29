@@ -1,7 +1,9 @@
-import { Module } from '@nestjs/common';
+import { AuditedEvents } from '#src/shared/infrastructure/persistence/audited-events.js';
+import { Module, type OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { APP_CONFIG, type AppConfig } from '#src/config/env.schema.js';
 import {
+  AUDIT_RECORDER,
   CLOCK,
   REVOCATION_ISSUER,
   UNIT_OF_WORK,
@@ -175,6 +177,7 @@ const SESSION_TTL = Symbol('SESSION_TTL');
       UNIT_OF_WORK,
       CLOCK,
       SESSION_TTL,
+      AUDIT_RECORDER,
     ]),
     provideClass(RefreshSessionUseCase, [
       USER_AUTH_STATE,
@@ -222,4 +225,15 @@ const SESSION_TTL = Symbol('SESSION_TTL');
     KEY_RING,
   ],
 })
-export class SessionCoreModule {}
+export class SessionCoreModule implements OnModuleInit {
+  constructor(private readonly audited: AuditedEvents) {}
+
+  /** Logins, revocations and refresh-token reuse are audited (login failures go through AuditRecorder). */
+  onModuleInit(): void {
+    this.audited.register(
+      'session.started',
+      'session.revoked',
+      'session.refresh_reuse_detected',
+    );
+  }
+}
