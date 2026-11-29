@@ -353,23 +353,23 @@ Ref: SD§3.5
 - [x] Reusing the same code within one step → rejected, including the code that confirmed enrollment.
 - [x] Using a recovery code twice → rejected.
 
-## Phase 9 — Google OIDC & account linking
+## Phase 9 — Google OIDC & account linking ✅
 
 Ref: SD§3.5
 
-- [ ] Authorization Code + PKCE (S256) + `state` + `nonce`, stored in Redis for 10 minutes and bound to a browser cookie.
-- [ ] Verify `id_token` with `jose.createRemoteJWKSet(googleCerts)`, checking `iss`, `aud`, `nonce` and `exp`.
-- [ ] Linking rules 1–4 (SD§3.5):
+- [x] Authorization Code + PKCE (S256) + `state` + `nonce`, stored in Redis for 10 minutes and bound to a browser cookie.
+- [x] Verify `id_token` with `jose.createRemoteJWKSet(googleCerts)`, checking `iss`, `aud`, `nonce` and `exp`.
+- [x] Linking rules 1–4 (SD§3.5):
   - Auto-link only when both sides have a verified email.
   - Otherwise require logging in to the existing account, then link with step-up.
   - Unlinking requires that at least one other login method remains.
-- [ ] Endpoints `/auth/oidc/google/start`, `/auth/oidc/google/callback`, `/iam/me/identities` (list, link, unlink).
+- [x] Endpoints `/auth/oidc/google/start`, `/auth/oidc/google/callback`, `/iam/me/identities` (list, link, unlink).
 
-**Done when:** these test cases pass:
-- Existing identity → login.
-- Matching email with both sides verified → auto-link plus a notification email.
-- Matching email that is unverified on one side → no link.
-- Unlinking the last remaining method → rejected.
+**Done when:** these test cases pass (`test/e2e/google-oidc.e2e-spec.ts`):
+- [x] Existing identity → login.
+- [x] Matching email with both sides verified → auto-link plus a notification email.
+- [x] Matching email that is unverified on one side → no link.
+- [x] Unlinking the last remaining method → rejected.
 
 ## Phase 10 — Audit
 

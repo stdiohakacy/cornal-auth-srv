@@ -9,6 +9,7 @@ import { ok } from '#src/shared/domain/result.js';
 import { TransactionContext } from '#src/shared/infrastructure/persistence/transaction-context.js';
 import { IssueEmailVerificationUseCase } from '../application/issue-email-verification.use-case.js';
 import { IssuePasswordResetUseCase } from '../application/issue-password-reset.use-case.js';
+import { NotifyLoginMethodLinkedUseCase } from '../application/notify-login-method-linked.use-case.js';
 import { NotifyPasswordChangedUseCase } from '../application/notify-password-changed.use-case.js';
 import { NotifyRegistrationAttemptUseCase } from '../application/notify-registration-attempt.use-case.js';
 import type { UserId } from '../domain/user.js';
@@ -28,6 +29,22 @@ function userIdOf(payload: unknown, topic: string): UserId {
   throw new Error(`Malformed ${topic} payload`);
 }
 
+/** federation.identity.linked: aggregateId is the identity; the owner is `payload.userId`. */
+function linkedUserIdOf(event: unknown): UserId {
+  if (
+    typeof event === 'object' &&
+    event !== null &&
+    'payload' in event &&
+    typeof event.payload === 'object' &&
+    event.payload !== null &&
+    'userId' in event.payload &&
+    typeof event.payload.userId === 'string'
+  ) {
+    return event.payload.userId as UserId;
+  }
+  throw new Error('Malformed federation.identity.linked payload');
+}
+
 /**
  * `worker` role: identity emails. The inbox record, any token row and a successful send commit
  * together: a failed send rolls back and the outbox retries; a redelivered message is a no-op.
@@ -41,6 +58,7 @@ export class IdentityEmailConsumer {
     private readonly notifyAttempt: NotifyRegistrationAttemptUseCase,
     private readonly issueReset: IssuePasswordResetUseCase,
     private readonly notifyPasswordChanged: NotifyPasswordChangedUseCase,
+    private readonly notifyLinked: NotifyLoginMethodLinkedUseCase,
   ) {}
 
   @OnOutboxMessage('identity.user.registered', {
@@ -79,6 +97,16 @@ export class IdentityEmailConsumer {
     const userId = userIdOf(payload, 'identity.user.password_changed');
     await this.exactlyOnce(ctx, () =>
       this.notifyPasswordChanged.execute({ userId }),
+    );
+  }
+
+  @OnOutboxMessage('federation.identity.linked', {
+    consumer: 'login-method-linked-notice',
+  })
+  async onIdentityLinked(payload: unknown, ctx: Context): Promise<void> {
+    const userId = linkedUserIdOf(payload);
+    await this.exactlyOnce(ctx, () =>
+      this.notifyLinked.execute({ userId, provider: 'google' }),
     );
   }
 

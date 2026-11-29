@@ -41,6 +41,7 @@ import {
   type UserAuthStateReader,
 } from './application/ports.js';
 import { RefreshSessionUseCase } from './application/refresh-session.use-case.js';
+import { StartAuthenticatedSessionUseCase } from './application/start-authenticated-session.use-case.js';
 import { VerifyMfaChallengeUseCase } from './application/verify-mfa-challenge.use-case.js';
 import { RedisMfaChallengeStore } from './infrastructure/redis-mfa-challenge-store.js';
 import { RevokeAllSessionsUseCase } from './application/revoke-all-sessions.use-case.js';
@@ -152,6 +153,17 @@ const SESSION_TTL = Symbol('SESSION_TTL');
       SECOND_FACTOR,
       MFA_CHALLENGES,
     ]),
+    provideClass(StartAuthenticatedSessionUseCase, [
+      SESSION_REPOSITORY,
+      REFRESH_TOKEN_FACTORY,
+      ACCESS_TOKEN_SERVICE,
+      ORG_CONTEXT_READER,
+      UNIT_OF_WORK,
+      CLOCK,
+      SESSION_TTL,
+      SECOND_FACTOR,
+      MFA_CHALLENGES,
+    ]),
     provideClass(VerifyMfaChallengeUseCase, [
       MFA_CHALLENGES,
       USER_AUTH_STATE,
@@ -200,6 +212,7 @@ const SESSION_TTL = Symbol('SESSION_TTL');
     SwitchOrganizationUseCase,
     LoginUseCase,
     VerifyMfaChallengeUseCase,
+    StartAuthenticatedSessionUseCase,
     RefreshSessionUseCase,
     LogoutUseCase,
     ListSessionsUseCase,

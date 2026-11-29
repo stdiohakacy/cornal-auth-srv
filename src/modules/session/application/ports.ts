@@ -103,6 +103,8 @@ export type MfaChallenge = {
   readonly userId: string;
   /** user.tokenVersion at the password step: a password change in between voids the challenge. */
   readonly tokenVersion: number;
+  /** First-factor `amr` (`['pwd']`, `['fed']`); the second factor's values are appended on verify. */
+  readonly amr: readonly string[];
 };
 
 export const MFA_CHALLENGES = Symbol('MFA_CHALLENGES');

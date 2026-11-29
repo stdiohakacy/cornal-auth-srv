@@ -16,6 +16,7 @@ export type UserStatus = 'active' | 'locked' | 'disabled';
 
 export type UserEvent =
   | DomainEvent<'identity.user.registered', { email: string }>
+  | DomainEvent<'identity.user.registered_federated', { email: string }>
   | DomainEvent<'identity.user.email_verified', Record<string, never>>
   | DomainEvent<'identity.user.locked', { until: string }>
   | DomainEvent<'identity.user.registration_attempted', Record<string, never>>
@@ -63,6 +64,36 @@ export class User extends AggregateRoot<UserId, UserProps, UserEvent> {
     user.raise(
       createEvent({
         type: 'identity.user.registered',
+        aggregateType: 'User',
+        aggregateId: user.id,
+        payload: { email: input.email.value },
+        occurredAt: input.now,
+      }),
+    );
+    return user;
+  }
+
+  /**
+   * Social-only account: the provider proved the email (callers check `email_verified`), so it is
+   * verified at once and no verification email is sent. Never has a password until a reset sets one.
+   */
+  static registerFederated(input: { email: Email; now: Date }): User {
+    const user = new User(
+      newId<'User'>(),
+      {
+        email: input.email,
+        emailVerifiedAt: input.now,
+        passwordHash: null,
+        status: 'active',
+        lockedUntil: null,
+        tokenVersion: 0,
+        createdAt: input.now,
+      },
+      0,
+    );
+    user.raise(
+      createEvent({
+        type: 'identity.user.registered_federated',
         aggregateType: 'User',
         aggregateId: user.id,
         payload: { email: input.email.value },

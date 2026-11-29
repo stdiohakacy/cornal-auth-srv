@@ -154,6 +154,7 @@ describe('LoginUseCase', () => {
     expect(challenges.rows.get('challenge-1')).toMatchObject({
       userId: 'u1',
       tokenVersion: 4,
+      amr: ['pwd'],
       attempts: 0,
     });
   });

@@ -2,6 +2,8 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AppConfigModule } from './config/app-config.module.js';
 import type { AppConfig, AppRole } from './config/env.schema.js';
+import { FederationApiModule } from './modules/federation/federation-api.module.js';
+import { FederationHttpModule } from './modules/federation/federation-http.module.js';
 import { HealthModule } from './health/health.module.js';
 import { AccessControlCoreModule } from './modules/access-control/access-control-core.module.js';
 import { AccessControlHttpModule } from './modules/access-control/access-control-http.module.js';
@@ -34,7 +36,7 @@ import { RequestContextModule } from './shared/infrastructure/request-context/re
 function roleModules(role: AppRole) {
   switch (role) {
     case 'login':
-      return [IdentityHttpModule, SessionHttpModule];
+      return [IdentityHttpModule, SessionHttpModule, FederationHttpModule];
     case 'api':
       return [
         SessionApiModule,
@@ -43,6 +45,7 @@ function roleModules(role: AppRole) {
         AccessControlHttpModule,
         RevocationApiModule,
         MfaApiModule,
+        FederationApiModule,
       ];
     case 'worker':
       return [

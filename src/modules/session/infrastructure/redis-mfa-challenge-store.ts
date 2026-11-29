@@ -15,13 +15,33 @@ if attempts > tonumber(ARGV[1]) then
   redis.call('DEL', KEYS[1])
   return nil
 end
-return redis.call('HMGET', KEYS[1], 'userId', 'tokenVersion', 'fingerprint')
+return redis.call('HMGET', KEYS[1], 'userId', 'tokenVersion', 'fingerprint', 'amr')
 `;
 
-const isReply = (value: unknown): value is [string, string, string] =>
+/** HMGET gives null for a missing field: `amr` is absent on challenges written before Phase 9. */
+const isReply = (
+  value: unknown,
+): value is [string, string, string, string | null] =>
   Array.isArray(value) &&
-  value.length === 3 &&
-  value.every((item) => typeof item === 'string');
+  value.length === 4 &&
+  value.slice(0, 3).every((item) => typeof item === 'string') &&
+  (typeof value[3] === 'string' || value[3] === null);
+
+const LEGACY_AMR = ['pwd'] as const;
+
+function parseAmr(raw: string | null): readonly string[] | undefined {
+  if (raw === null) return LEGACY_AMR;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) &&
+      parsed.length > 0 &&
+      parsed.every((item) => typeof item === 'string')
+      ? parsed
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Keyed by sha256(challengeId): a Redis dump does not hand out live challenges. */
 export class RedisMfaChallengeStore implements MfaChallengeStore {
@@ -47,6 +67,7 @@ export class RedisMfaChallengeStore implements MfaChallengeStore {
         userId: input.userId,
         tokenVersion: String(input.tokenVersion),
         fingerprint: input.fingerprint,
+        amr: JSON.stringify(input.amr),
         attempts: '0',
       })
       .pexpire(key, this.#ttlMs)
@@ -65,7 +86,9 @@ export class RedisMfaChallengeStore implements MfaChallengeStore {
       this.#maxAttempts,
     );
     if (!isReply(reply)) return undefined;
-    const [userId, tokenVersion, stored] = reply;
+    const [userId, tokenVersion, stored, rawAmr] = reply;
+    const amr = parseAmr(rawAmr);
+    if (amr === undefined) return undefined;
     const presented = Buffer.from(fingerprint);
     const expected = Buffer.from(stored);
     if (
@@ -73,7 +96,7 @@ export class RedisMfaChallengeStore implements MfaChallengeStore {
       !timingSafeEqual(presented, expected)
     )
       return undefined;
-    return { userId, tokenVersion: Number(tokenVersion) };
+    return { userId, tokenVersion: Number(tokenVersion), amr };
   }
 
   async consume(challengeId: string): Promise<void> {

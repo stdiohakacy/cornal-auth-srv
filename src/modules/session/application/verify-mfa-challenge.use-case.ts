@@ -17,9 +17,9 @@ import {
 import { startSession } from './start-session.js';
 
 /** RFC 8176: `otp` names the method; `mfa` says a second factor was proven (what MFA orgs check). */
-const AMR_BY_METHOD = {
-  totp: ['pwd', 'otp', 'mfa'],
-  recovery: ['pwd', 'mfa'],
+const SECOND_FACTOR_AMR = {
+  totp: ['otp', 'mfa'],
+  recovery: ['mfa'],
 } as const;
 
 /** Second step of an MFA login: the challenge from LoginUseCase plus a TOTP or recovery code. */
@@ -87,7 +87,7 @@ export class VerifyMfaChallengeUseCase {
         {
           userId: challenge.userId,
           tokenVersion: challenge.tokenVersion,
-          amr: AMR_BY_METHOD[proof.value.method],
+          amr: [...challenge.amr, ...SECOND_FACTOR_AMR[proof.value.method]],
           ip: input.ip,
           userAgent: input.userAgent,
         },
