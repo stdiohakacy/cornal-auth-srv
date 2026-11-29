@@ -29,7 +29,10 @@ export const readDataSourceProviders: FactoryProvider[] = [
       return new DataSource({
         type: 'postgres',
         url: config.DATABASE_REPLICA_URL,
-        extra: { max: config.DB_POOL_MAX },
+        extra: {
+          max: config.DB_POOL_MAX,
+          connectionTimeoutMillis: config.DB_CONNECT_TIMEOUT_MS,
+        },
       }).initialize();
     },
   },

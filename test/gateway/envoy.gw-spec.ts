@@ -13,6 +13,7 @@ import { IdentityWorkerModule } from '../../src/modules/identity/identity-worker
 import { OrganizationWorkerModule } from '../../src/modules/organization/organization-worker.module.js';
 import { RevocationWorkerModule } from '../../src/modules/revocation/revocation-worker.module.js';
 import { SessionHttpModule } from '../../src/modules/session/session-http.module.js';
+import { record } from '../chaos/support/chaos.js';
 import { createTestApp } from '../e2e/support/create-app.js';
 import { createTestRedis } from '../integration/support/redis.js';
 import {
@@ -293,6 +294,7 @@ describe('Envoy gateway with the authz-agent (gateway)', () => {
     const deviceB = await login(email);
     expect((await viaEnvoy('/orders', { token: deviceB })).status).toBe(200);
 
+    const started = Date.now();
     const revoke = await viaEnvoy(
       `/iam/me/sessions/${decodeJwt(deviceB)['sid'] as string}`,
       { method: 'DELETE', token: deviceA },
@@ -300,6 +302,7 @@ describe('Envoy gateway with the authz-agent (gateway)', () => {
     expect(revoke.status).toBe(204);
     await relay();
     const res = await untilRejected(deviceB, 5000);
+    record('revocation-stream', { revokeToRejectedMs: Date.now() - started });
 
     expect(res.headers.get('www-authenticate')).toBe(STALE);
     expect((await viaEnvoy('/orders', { token: deviceA })).status).toBe(200);
@@ -311,6 +314,7 @@ describe('Envoy gateway with the authz-agent (gateway)', () => {
 
     await compose('stop', 'redis-gw');
     try {
+      const started = Date.now();
       const suspend = await viaEnvoy(
         `/iam/orgs/${orgId}/members/${membershipId}`,
         { method: 'PATCH', token: owner, body: { status: 'suspended' } },
@@ -318,6 +322,9 @@ describe('Envoy gateway with the authz-agent (gateway)', () => {
       expect(suspend.status).toBe(204);
       await relay();
       const res = await untilRejected(member, 5000);
+      record('revocation-snapshot-fallback', {
+        suspendToRejectedMs: Date.now() - started,
+      });
 
       expect(res.headers.get('www-authenticate')).toBe(STALE);
       expect((await viaEnvoy('/orders', { token: owner })).status).toBe(200);

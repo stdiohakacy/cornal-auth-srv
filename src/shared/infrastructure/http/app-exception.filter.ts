@@ -1,3 +1,4 @@
+import { isDatabaseUnavailable } from '../persistence/pg-errors.js';
 import type { AppMetrics } from '../metrics/app-metrics.js';
 import { STATUS_CODES } from 'node:http';
 import {
@@ -104,6 +105,15 @@ export class AppExceptionFilter implements ExceptionFilter {
         code: exception.code,
         detail: exception.message,
         ...(exception.details ? { details: exception.details } : {}),
+      };
+    }
+    if (isDatabaseUnavailable(exception)) {
+      // a database outage or failover: honest capacity signal, clients retry with backoff
+      return {
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        code: CommonErrorCode.ServiceUnavailable,
+        detail: 'Service is temporarily unavailable, retry shortly',
+        details: { retryAfterSeconds: 1 },
       };
     }
     if (exception instanceof HttpException) {

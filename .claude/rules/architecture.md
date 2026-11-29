@@ -39,6 +39,7 @@ Sources: `../CORNAL_AUTH_ARCHITECTURE_PLAYBOOK.md`, `../CORNAL_AUTH_SYSTEM_DESIG
 - Audit partitions: `AuditPartitionJob` (worker, hourly + at boot) keeps the current + 2 monthly UTC partitions and DETACHes (never drops) those older than 13 months; rows in `audit_logs_default` are logged at error. Partition DDL lives only there (and migration 0001).
 - Replica: lag-tolerant reads (the org audit log) use `READ_DATA_SOURCE` (`DATABASE_REPLICA_URL`, falls back to the primary); login, refresh and switch-org never do.
 - Metrics: prom-client. auth-srv registers on the global `MetricsRegistry` (AppMetrics for counters; gauges next to the object they read); `/metrics` only on `METRICS_PORT`, agent on `AGENT_METRICS_PORT` (cluster primary aggregates). Labels are bounded (route template or `unmatched`, error code, event type, reason) — never ids. Catalog: `docs/ops/metrics.md`.
+- Database outages (`isDatabaseUnavailable()`: SQLSTATE 08xxx/57P0x/53300, ECONNREFUSED, "Connection terminated") answer 503 + Retry-After from AppExceptionFilter; `DB_CONNECT_TIMEOUT_MS` bounds connection attempts.
 - Redis-only state (MFA challenge, OIDC state) wraps calls in `orUnavailable()` → 503 + Retry-After when Redis is down.
 - Raw secrets (tokens, codes) never enter the outbox: emit an event, let the worker mint the secret and send it.
 - Authorization changes call `REVOCATION_ISSUER.issue()` inside `uow.run()` (kind + new version, `null` = outright), only when something actually changed; never revoke on lockout.
