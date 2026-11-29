@@ -1,6 +1,8 @@
 import cluster from 'node:cluster';
 import { rmSync } from 'node:fs';
+import { AggregatorRegistry } from 'prom-client';
 import { pino } from 'pino';
+import { startMetricsServer } from '#src/shared/infrastructure/metrics/metrics-server.js';
 import { seconds } from '#src/shared/domain/duration.js';
 import type { AgentConfig } from './agent-config.js';
 
@@ -20,6 +22,16 @@ export function superviseWorkers(config: AgentConfig): void {
   let stopping = false;
   for (let i = 0; i < config.AGENT_WORKERS; i += 1) cluster.fork();
 
+  // one scrape = the sum over workers (each worker's registry answers over IPC)
+  const aggregator = new AggregatorRegistry();
+  const metrics = startMetricsServer(
+    {
+      metrics: () => aggregator.clusterMetrics(),
+      contentType: aggregator.contentType,
+    },
+    config.AGENT_METRICS_PORT === 0 ? 'ephemeral' : config.AGENT_METRICS_PORT,
+  );
+
   cluster.on('exit', (worker, code, signal) => {
     if (stopping) {
       if (Object.keys(cluster.workers ?? {}).length === 0) process.exit(0);
@@ -34,6 +46,7 @@ export function superviseWorkers(config: AgentConfig): void {
 
   const shutdown = (): void => {
     stopping = true;
+    void metrics.then((server) => server?.close());
     for (const worker of Object.values(cluster.workers ?? {}))
       worker?.process.kill('SIGTERM');
   };

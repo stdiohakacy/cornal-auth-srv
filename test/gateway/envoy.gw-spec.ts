@@ -211,6 +211,24 @@ describe('Envoy gateway with the authz-agent (gateway)', () => {
     expect(echo.headers['x-cornal-session']).toBe(decodeJwt(token)['sid']);
   });
 
+  it("the cluster primary aggregates both workers' decision counts", async () => {
+    const allowed = async () => {
+      const text = await (await fetch('http://127.0.0.1:9902/metrics')).text();
+      const line = text
+        .split('\n')
+        .find((l) => l.startsWith('authz_decisions_total{result="allow"}'));
+      return line ? Number(line.split(' ')[1]) : 0;
+    };
+    const token = await login(await registered());
+    const before = await allowed();
+
+    // AGENT_WORKERS=2: requests spread over both workers; one worker alone would see about half
+    for (let i = 0; i < 40; i += 1)
+      expect((await viaEnvoy('/orders', { token })).status).toBe(200);
+
+    expect(await allowed()).toBeGreaterThanOrEqual(before + 40);
+  });
+
   it('strips client x-cornal-* headers', async () => {
     const token = await login(await registered());
 

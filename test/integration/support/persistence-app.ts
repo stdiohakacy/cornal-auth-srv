@@ -5,6 +5,7 @@ import type { AppConfig } from '../../../src/config/env.schema.js';
 import { buildTestConfig } from '../../../src/config/test-config.test-support.js';
 import { HealthModule } from '../../../src/health/health.module.js';
 import { PersistenceModule } from '../../../src/shared/infrastructure/persistence/persistence.module.js';
+import { MetricsModule } from '../../../src/shared/infrastructure/metrics/metrics.module.js';
 import { RequestContextModule } from '../../../src/shared/infrastructure/request-context/request-context.module.js';
 import { testRedisUrl } from './redis.js';
 import { testDatabaseUrl } from './test-db.js';
@@ -36,6 +37,7 @@ export async function createPersistenceApp(
     imports: [
       AppConfigModule.forRoot(integrationConfig(extra.config)),
       RequestContextModule,
+      MetricsModule,
       HealthModule,
       PersistenceModule,
       ...(extra.imports ?? []),

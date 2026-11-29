@@ -16,6 +16,7 @@ export function buildTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     NATS_URL: 'nats://localhost:4222',
     OUTBOX_RELAY_ENABLED: 'false',
     AUDIT_WRITER_ENABLED: 'false',
+    METRICS_PORT: '0',
     PASSWORD_BREACH_CHECK: 'false',
   });
   if (!parsed.ok) throw new Error(`Invalid test config:\n${parsed.error}`);

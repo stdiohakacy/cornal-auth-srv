@@ -82,6 +82,7 @@ export class RevocationFeed {
   readonly #outages = new Set<FeedSource>();
   #lastLagMs: number | undefined;
   #lastSyncAtMs: number | undefined;
+  readonly #onApplied: ((lagMs: number) => void) | undefined;
 
   constructor(deps: {
     readonly map: RevocationMap;
@@ -91,7 +92,10 @@ export class RevocationFeed {
     readonly stream: string;
     readonly logger: FeedLogger;
     readonly poll?: Partial<FeedPolling>;
+    /** Commit→apply delay of each stream entry (metrics: revocation lag histogram). */
+    readonly onApplied?: (lagMs: number) => void;
   }) {
+    this.#onApplied = deps.onApplied;
     this.#map = deps.map;
     this.#redis = deps.redis;
     this.#reader = deps.reader;
@@ -243,6 +247,7 @@ export class RevocationFeed {
     const { issuedAtMs, ...entry } = parsed.data;
     this.#map.apply(entry);
     this.#lastLagMs = Math.max(0, nowMs - issuedAtMs);
+    this.#onApplied?.(this.#lastLagMs);
     this.#logger.debug(`revocation applied, lagMs=${this.#lastLagMs}`);
   }
 

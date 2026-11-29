@@ -110,6 +110,7 @@ describe('authz-agent (integration)', () => {
       JWT_AUDIENCE: AUDIENCE,
       AGENT_PORT: '0',
       AGENT_ADMIN_PORT: '0',
+      AGENT_METRICS_PORT: '0',
       AGENT_FEED_STALE_AFTER_MS: '1500',
       LOG_LEVEL: 'error',
       ...over,
@@ -158,6 +159,22 @@ describe('authz-agent (integration)', () => {
     await api.close();
     await redis.del(stream);
     redis.disconnect();
+  });
+
+  it('single process: /metrics on the metrics port counts allow and deny', async () => {
+    await start();
+    const scrape = async () =>
+      (await fetch(`http://127.0.0.1:${agent?.metricsPort}/metrics`)).text();
+
+    await check(await tokenBy(k1));
+    await check('not-a-token');
+    await check('not-a-token');
+
+    const text = await scrape();
+    expect(text).toContain('authz_decisions_total{result="allow"} 1');
+    expect(text).toContain('authz_decisions_total{result="deny"} 2');
+    expect(text).toContain('# TYPE authz_check_duration_seconds histogram');
+    expect(text).toContain('nodejs_eventloop_lag_p99_seconds');
   });
 
   it('returns 200 with x-cornal headers for a valid token', async () => {

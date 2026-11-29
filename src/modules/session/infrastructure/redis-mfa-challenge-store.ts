@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { inSeconds } from '#src/shared/domain/duration.js';
+import { orUnavailable } from '#src/shared/infrastructure/redis/redis-unavailable.js';
 import type { MfaChallenge, MfaChallengeStore } from '../application/ports.js';
 import { MFA_CHALLENGE_POLICY } from '../domain/session-policy.js';
 
@@ -61,17 +62,19 @@ export class RedisMfaChallengeStore implements MfaChallengeStore {
   ): Promise<{ challengeId: string; expiresInSeconds: number }> {
     const challengeId = randomBytes(32).toString('base64url');
     const key = this.#key(challengeId);
-    await this.redis
-      .multi()
-      .hset(key, {
-        userId: input.userId,
-        tokenVersion: String(input.tokenVersion),
-        fingerprint: input.fingerprint,
-        amr: JSON.stringify(input.amr),
-        attempts: '0',
-      })
-      .pexpire(key, this.#ttlMs)
-      .exec();
+    await orUnavailable(() =>
+      this.redis
+        .multi()
+        .hset(key, {
+          userId: input.userId,
+          tokenVersion: String(input.tokenVersion),
+          fingerprint: input.fingerprint,
+          amr: JSON.stringify(input.amr),
+          attempts: '0',
+        })
+        .pexpire(key, this.#ttlMs)
+        .exec(),
+    );
     return { challengeId, expiresInSeconds: inSeconds(this.#ttlMs) };
   }
 
@@ -79,11 +82,8 @@ export class RedisMfaChallengeStore implements MfaChallengeStore {
     challengeId: string,
     fingerprint: string,
   ): Promise<MfaChallenge | undefined> {
-    const reply: unknown = await this.redis.eval(
-      ATTEMPT,
-      1,
-      this.#key(challengeId),
-      this.#maxAttempts,
+    const reply: unknown = await orUnavailable(() =>
+      this.redis.eval(ATTEMPT, 1, this.#key(challengeId), this.#maxAttempts),
     );
     if (!isReply(reply)) return undefined;
     const [userId, tokenVersion, stored, rawAmr] = reply;
@@ -100,7 +100,7 @@ export class RedisMfaChallengeStore implements MfaChallengeStore {
   }
 
   async consume(challengeId: string): Promise<void> {
-    await this.redis.del(this.#key(challengeId));
+    await orUnavailable(() => this.redis.del(this.#key(challengeId)));
   }
 
   #key(challengeId: string): string {

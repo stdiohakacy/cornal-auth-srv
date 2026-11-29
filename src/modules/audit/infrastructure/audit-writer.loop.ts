@@ -4,6 +4,7 @@ import {
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
+import type { AppMetrics } from '#src/shared/infrastructure/metrics/app-metrics.js';
 import { AUDIT_POLICY } from '../domain/audit-policy.js';
 import type { WriteAuditBatchUseCase } from '../application/write-audit-batch.use-case.js';
 
@@ -13,11 +14,13 @@ export class AuditWriterLoop
 {
   readonly #logger = new Logger(AuditWriterLoop.name);
   #stopped = false;
+  #failures = 0;
   #running: Promise<void> | undefined;
 
   constructor(
     private readonly batch: WriteAuditBatchUseCase,
     private readonly enabled: boolean,
+    private readonly metrics?: AppMetrics,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -29,15 +32,34 @@ export class AuditWriterLoop
     await this.#running;
   }
 
+  /** One batch; returns how long to wait before the next one (0 = go on at once). */
+  async tick(): Promise<number> {
+    try {
+      const { fetched, written } = await this.batch.execute();
+      this.#failures = 0;
+      this.metrics?.auditRowsWritten.inc(written);
+      return fetched === 0 ? AUDIT_POLICY.idleBackoffMs : 0;
+    } catch (error) {
+      this.metrics?.auditBatchFailures.inc();
+      const wait = Math.min(
+        AUDIT_POLICY.idleBackoffMs * 2 ** this.#failures,
+        AUDIT_POLICY.maxBackoffMs,
+      );
+      this.#failures += 1;
+      // one line per backoff step, not one per second for the whole outage
+      if (wait < AUDIT_POLICY.maxBackoffMs || this.#failures % 10 === 0)
+        this.#logger.error(
+          { err: error, retryInMs: wait },
+          'audit batch failed; retrying',
+        );
+      return wait;
+    }
+  }
+
   async #loop(): Promise<void> {
     while (!this.#stopped) {
-      try {
-        const { fetched } = await this.batch.execute();
-        if (fetched === 0) await sleep(AUDIT_POLICY.idleBackoffMs);
-      } catch (error) {
-        this.#logger.error({ err: error }, 'audit batch failed; retrying');
-        await sleep(AUDIT_POLICY.idleBackoffMs);
-      }
+      const wait = await this.tick();
+      if (wait > 0) await sleep(wait);
     }
   }
 }

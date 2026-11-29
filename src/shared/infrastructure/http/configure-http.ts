@@ -4,6 +4,8 @@ import { Logger } from 'nestjs-pino';
 import type { AppConfig } from '#src/config/env.schema.js';
 import { RequestContext } from '../request-context/request-context.js';
 import { createRequestContextMiddleware } from '../request-context/request-context.middleware.js';
+import { AppMetrics } from '../metrics/app-metrics.js';
+import { createHttpMetricsMiddleware } from '../metrics/http-metrics.middleware.js';
 import { AppExceptionFilter } from './app-exception.filter.js';
 import { FailClosedValidationPipe } from './request-validation.js';
 
@@ -26,6 +28,7 @@ export function configureHttp(
   );
   app.set('trust proxy', config.TRUST_PROXY);
   app.use(createRequestContextMiddleware(ctx));
+  app.use(createHttpMetricsMiddleware(app.get(AppMetrics)));
   app.useGlobalPipes(new FailClosedValidationPipe());
-  app.useGlobalFilters(new AppExceptionFilter(ctx));
+  app.useGlobalFilters(new AppExceptionFilter(ctx, app.get(AppMetrics)));
 }

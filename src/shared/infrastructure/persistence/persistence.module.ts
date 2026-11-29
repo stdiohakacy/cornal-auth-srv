@@ -12,6 +12,7 @@ import {
 } from '#src/shared/application/ports.js';
 import { OUTBOX_RETRY, OutboxDeadLetterAlerts } from './outbox-policy.js';
 import { routeOf } from '../audit/audit-message.js';
+import { AppMetrics } from '../metrics/app-metrics.js';
 import { OutboxAuditRecorder } from '../audit/outbox-audit-recorder.js';
 import { systemClock } from '../clock.module.js';
 import { RequestContext } from '../request-context/request-context.js';
@@ -64,13 +65,20 @@ import { TypeOrmUnitOfWork } from './typeorm-unit-of-work.js';
     { provide: AuditedEvents, useValue: new AuditedEvents() },
     {
       provide: AUDIT_RECORDER,
-      inject: [DataSource, Outbox, RequestContext],
+      inject: [DataSource, Outbox, RequestContext, AppMetrics],
       useFactory: (
         dataSource: DataSource,
         outbox: Outbox<EntityManager>,
         request: RequestContext,
+        metrics: AppMetrics,
       ): AuditRecorder =>
-        new OutboxAuditRecorder(dataSource, outbox, request, systemClock),
+        new OutboxAuditRecorder(
+          dataSource,
+          outbox,
+          request,
+          systemClock,
+          metrics,
+        ),
     },
     { provide: UNIT_OF_WORK, useClass: TypeOrmUnitOfWork },
     OutboxDeadLetterAlerts,

@@ -23,6 +23,8 @@ import {
 } from './modules/session/session-http.module.js';
 import { assertNever } from './shared/domain/guard.js';
 import { SessionWorkerModule } from './modules/session/session-worker.module.js';
+import { MetricsModule } from './shared/infrastructure/metrics/metrics.module.js';
+import { OutboxMetricsModule } from './shared/infrastructure/metrics/outbox-metrics.module.js';
 import { ClockModule } from './shared/infrastructure/clock.module.js';
 import { AppMailModule } from './shared/infrastructure/mail/mail.module.js';
 import { LoggingModule } from './shared/infrastructure/logging/logging.module.js';
@@ -59,6 +61,7 @@ function roleModules(role: AppRole) {
         OrganizationWorkerModule,
         RevocationWorkerModule,
         AuditWorkerModule,
+        OutboxMetricsModule,
       ];
     default:
       return assertNever(role);
@@ -73,6 +76,7 @@ export class AppModule {
       imports: [
         AppConfigModule.forRoot(config),
         RequestContextModule,
+        MetricsModule,
         LoggingModule,
         HealthModule,
         PersistenceModule,

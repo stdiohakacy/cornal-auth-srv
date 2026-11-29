@@ -11,6 +11,8 @@ const AgentEnvSchema = z.object({
   AGENT_PORT: port.default(9191),
   /** /livez and /readyz, kept off the authz listener (ext_authz forwards every client path). */
   AGENT_ADMIN_PORT: port.default(9901),
+  /** Prometheus `/metrics` (single process, or the cluster primary aggregating its workers). */
+  AGENT_METRICS_PORT: port.default(9902),
   /** auth-api base URL: JWKS and the revocation snapshot. */
   AUTH_API_URL: z.url(),
   INTERNAL_API_TOKEN: z.string().min(32),

@@ -1,3 +1,4 @@
+import type { AppMetrics } from '../metrics/app-metrics.js';
 import { STATUS_CODES } from 'node:http';
 import {
   type ArgumentsHost,
@@ -39,7 +40,10 @@ const INTERNAL: Problem = {
 export class AppExceptionFilter implements ExceptionFilter {
   readonly #logger = new Logger(AppExceptionFilter.name);
 
-  constructor(private readonly ctx: RequestContext) {}
+  constructor(
+    private readonly ctx: RequestContext,
+    private readonly metrics?: AppMetrics,
+  ) {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
     // Only HTTP is wired today; other transports keep their own error semantics.
@@ -49,6 +53,8 @@ export class AppExceptionFilter implements ExceptionFilter {
     const req = http.getRequest<Request>();
     const res = http.getResponse<Response>();
     const problem = this.toProblem(exception);
+    if (exception instanceof DomainError)
+      this.metrics?.domainErrors.inc({ code: problem.code });
 
     if (problem.status >= 500) {
       this.#logger.error(

@@ -1,3 +1,4 @@
+import { ServiceBusyError } from '../../src/shared/domain/service-busy.error.js';
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Redis } from 'ioredis';
@@ -64,5 +65,17 @@ describe('RedisOidcStateStore (integration)', () => {
     await redis.set(keyOf('state-bad'), '{"nonce":1}', 'PX', 60_000);
 
     expect(await store.consume('state-bad')).toBeUndefined();
+  });
+
+  it('save/consume throw ServiceBusyError when Redis is unreachable', async () => {
+    const down = createTestRedis('redis://127.0.0.1:1/0');
+    down.on('error', () => undefined);
+    const offline = new RedisOidcStateStore(down);
+
+    await expect(offline.save('s', PENDING, 1000)).rejects.toBeInstanceOf(
+      ServiceBusyError,
+    );
+    await expect(offline.consume('s')).rejects.toBeInstanceOf(ServiceBusyError);
+    down.disconnect();
   });
 });

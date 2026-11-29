@@ -104,6 +104,7 @@ describe('RevocationFeed (integration)', () => {
     reader: RevocationSnapshotReader = new TypeOrmRevocationSnapshotReader(
       dataSource,
     ),
+    onApplied?: (lagMs: number) => void,
   ): Promise<RevocationFeed> => {
     feed = new RevocationFeed({
       map,
@@ -112,6 +113,7 @@ describe('RevocationFeed (integration)', () => {
       clock,
       stream,
       logger,
+      ...(onApplied ? { onApplied } : {}),
     });
     await feed.start();
     return feed;
@@ -177,6 +179,34 @@ describe('RevocationFeed (integration)', () => {
 
     await eventually(() => !map.check(claimsFor({ sid }), Date.now()).ok, 1000);
     expect(typeof live.lastLagMs).toBe('number');
+  });
+
+  it('onApplied receives the commit→apply lag of a stream entry', async () => {
+    const lags: number[] = [];
+    await start(redis, new TypeOrmRevocationSnapshotReader(dataSource), (lag) =>
+      lags.push(lag),
+    );
+    const issuedAt = Date.now() - 250;
+
+    await redis.xadd(
+      stream,
+      '*',
+      'kind',
+      'session',
+      'subjectId',
+      randomUUIDv7(),
+      'minVersion',
+      '',
+      'expiresAtMs',
+      String(issuedAt + 60_000),
+      'issuedAtMs',
+      String(issuedAt),
+      'reason',
+      'logout',
+    );
+
+    await eventually(() => lags.length === 1, 1000);
+    expect(lags[0]).toBeGreaterThanOrEqual(250);
   });
 
   it('skips a malformed entry and keeps reading', async () => {

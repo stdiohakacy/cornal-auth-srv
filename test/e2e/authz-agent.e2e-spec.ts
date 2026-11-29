@@ -72,6 +72,7 @@ describe('authz-agent against auth-srv (e2e)', () => {
       JWT_AUDIENCE,
       AGENT_PORT: '0',
       AGENT_ADMIN_PORT: '0',
+      AGENT_METRICS_PORT: '0',
       LOG_LEVEL: 'error',
     });
     if (!config.ok) throw new Error(config.error);

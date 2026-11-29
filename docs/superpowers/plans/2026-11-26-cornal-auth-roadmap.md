@@ -400,9 +400,11 @@ Ref: SD§2.3, SD§3.3
 
 Ref: SD§0.2, SD§1.3, SD§5
 
+> 11a done — plan `2026-11-29-phase-11a-observability-hardening.md` (metrics, Redis-only flows → 503, security tests). 11b = k6 load + chaos + NFR table; 11c = Kustomize manifests + HA configs + runbooks.
+
 - [ ] Deployment manifests: `auth-login` (HPA CPU 50%, `UV_THREADPOOL_SIZE`), `auth-api`, `auth-worker`, the agent sidecar on gateway pods. Set PDB, 3 AZs, `maxUnavailable=0`.
 - [ ] PgBouncer x2 (transaction mode, 40 server connections). PG primary + sync standby + replica. Redis with Sentinel. NATS with 3 nodes.
-- [ ] Observability:
+- [x] Observability (11a: `docs/ops/metrics.md`):
   - Event loop delay, `HashAdmissionGate.stats`, 503 rate.
   - `revocation_lag_ms`, agent `feedStaleSince`.
   - Outbox backlog and dead letters, refresh 409 rate, `reuse_detected` rate.
@@ -411,7 +413,7 @@ Ref: SD§0.2, SD§1.3, SD§5
   - Login burst of 150 RPS with p99 under 300ms.
   - Refresh at 250 RPS.
 - [ ] Chaos tests: kill Redis, fail over the PG primary, kill auth-login and the worker. Check against the SD§1.3 table.
-- [ ] Security tests: brute force, credential stuffing (CAPTCHA trigger), refresh replay, TOTP replay, cross-tenant IDOR, `x-cornal-*` header spoofing.
+- [x] Security tests (11a: `docs/security-test-matrix.md`): brute force, credential stuffing (CAPTCHA trigger), refresh replay, TOTP replay, cross-tenant IDOR, `x-cornal-*` header spoofing.
 - [ ] Runbooks:
   - Rotate the JWT key (routine and emergency).
   - Mass revocation.
