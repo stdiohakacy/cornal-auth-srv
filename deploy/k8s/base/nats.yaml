@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nats
+  labels: &labels
+    app.kubernetes.io/name: nats
+spec:
+  serviceName: nats
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: *labels
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: nats
+          image: nats:2.10.29-alpine
+          args: [-c, /etc/nats/nats.conf]
+          ports:
+            - { name: client, containerPort: 4222 }
+            - { name: cluster, containerPort: 6222 }
+            - { name: monitor, containerPort: 8222 }
+          env:
+            - { name: SERVER_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
+          resources:
+            requests: { cpu: 500m, memory: 1Gi }
+            limits: { cpu: '1', memory: 2Gi }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          livenessProbe:
+            httpGet: { path: /healthz, port: monitor }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: '/healthz?js-enabled-only=true', port: monitor }
+            periodSeconds: 5
+          lifecycle:
+            # lame-duck mode: hand clients over to the other nodes before stopping
+            preStop: { exec: { command: [nats-server, --signal, ldm] } }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: config, mountPath: /etc/nats, readOnly: true }
+      volumes:
+        - { name: config, configMap: { name: nats-config } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 25Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats
+  labels:
+    app.kubernetes.io/name: nats
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: nats
+  ports:
+    - { name: client, port: 4222, targetPort: client }
+    - { name: cluster, port: 6222, targetPort: cluster }
+    - { name: monitor, port: 8222, targetPort: monitor }

@@ -1,0 +1,150 @@
+# promtool rule tests for deploy/k8s/base/alerts.yaml (run by `pnpm deploy:check`).
+# Each alert: one series that must fire, and a healthy one that must not.
+rule_files:
+  - /m/rules.json
+evaluation_interval: 1m
+tests:
+  - name: event loop delay
+    interval: 1m
+    input_series:
+      - series: 'nodejs_eventloop_lag_p99_seconds{job="auth-login",pod="a"}'
+        values: '0.2x10'
+      - series: 'nodejs_eventloop_lag_p99_seconds{job="auth-api",pod="b"}'
+        values: '0.01x10'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: AuthEventLoopDelayHigh
+        exp_alerts:
+          - exp_labels: { severity: warning, job: auth-login, pod: a }
+            exp_annotations: { summary: 'Event-loop delay p99 above 100 ms on a', runbook_url: docs/ops/metrics.md }
+  - name: 503 rate
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="auth-login",status="503"}'
+        values: '0+20x10'
+      - series: 'http_requests_total{job="auth-login",status="200"}'
+        values: '0+100x10'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: AuthHighServiceUnavailableRate
+        exp_alerts:
+          - exp_labels: { severity: critical, job: auth-login }
+            exp_annotations: { summary: 'More than 1 % of auth-login responses are 503 (Argon2 saturation, DB or Redis outage)', runbook_url: docs/ops/runbooks/redis-outage.md }
+  - name: no 503 → no alert
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="auth-login",status="200"}'
+        values: '0+100x10'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: AuthHighServiceUnavailableRate
+        exp_alerts: []
+  - name: dead letters
+    interval: 1m
+    input_series:
+      - series: 'auth_outbox_dead_letters{job="auth-worker"}'
+        values: '0 0 3 3 3 3 3'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: AuthOutboxDeadLetters
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: AuthOutboxDeadLetters
+        exp_alerts:
+          - exp_labels: { severity: warning, job: auth-worker }
+            exp_annotations: { summary: 'Dead-lettered outbox messages: inspect and requeue', runbook_url: docs/ops/metrics.md }
+  - name: outbox backlog
+    interval: 1m
+    input_series:
+      - series: 'auth_outbox_pending_messages{job="auth-worker"}'
+        values: '5000x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: AuthOutboxBacklog
+        exp_alerts:
+          - exp_labels: { severity: warning, job: auth-worker }
+            exp_annotations: { summary: 'Outbox backlog above 1 000 for 10 min (workers down or NATS unreachable)', runbook_url: docs/ops/metrics.md }
+  - name: database unreachable for outbox gauges
+    interval: 1m
+    input_series:
+      - series: 'auth_outbox_pending_messages{job="auth-worker"}'
+        values: '-1x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AuthOutboxBacklog
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: AuthOutboxGaugesUnavailable
+        exp_alerts:
+          - exp_labels: { severity: critical, job: auth-worker }
+            exp_annotations: { summary: 'Workers cannot read the outbox: database unreachable', runbook_url: docs/ops/runbooks/postgres-failover.md }
+  - name: agent revocation feed stale
+    interval: 1m
+    input_series:
+      - series: 'authz_feed_stale_seconds{job="gateway",pod="g1"}'
+        values: '45x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AuthzRevocationFeedStale
+        exp_alerts:
+          - exp_labels: { severity: critical, job: gateway, pod: g1 }
+            exp_annotations: { summary: 'Agent revocation feed stale > 30 s on g1: fail-open window (SD§1.3)', runbook_url: docs/ops/runbooks/fail-open-policy.md }
+  - name: agent failing open
+    interval: 1m
+    input_series:
+      - series: 'authz_decisions_total{job="gateway",result="stale_open"}'
+        values: '0+5x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AuthzFailingOpen
+        exp_alerts:
+          - exp_labels: { severity: critical, job: gateway }
+            exp_annotations: { summary: 'The agent is letting requests through without a fresh revocation feed', runbook_url: docs/ops/runbooks/fail-open-policy.md }
+  - name: revocation lag over 5 s
+    interval: 1m
+    input_series:
+      - series: 'authz_revocation_lag_seconds_bucket{job="gateway",le="5"}'
+        values: '0+1x10'
+      - series: 'authz_revocation_lag_seconds_bucket{job="gateway",le="10"}'
+        values: '0+10x10'
+      - series: 'authz_revocation_lag_seconds_bucket{job="gateway",le="+Inf"}'
+        values: '0+10x10'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: AuthzRevocationLagHigh
+        exp_alerts:
+          - exp_labels: { severity: critical, job: gateway }
+            exp_annotations: { summary: 'Revocations take more than 5 s to reach the agents (p99)', runbook_url: docs/ops/runbooks/redis-outage.md }
+  - name: refresh-token reuse spike
+    interval: 1m
+    input_series:
+      - series: 'auth_domain_events_total{job="auth-login",type="session.refresh_reuse_detected"}'
+        values: '0+30x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: AuthRefreshTokenReuse
+        exp_alerts:
+          - exp_labels: { severity: warning, job: auth-login }
+            exp_annotations: { summary: 'Refresh-token reuse above 6/min: possible token theft', runbook_url: docs/ops/runbooks/mass-revocation.md }
+  - name: login failure surge (WAF CAPTCHA signal)
+    interval: 1m
+    input_series:
+      - series: 'auth_login_failures_total{job="auth-login",reason="invalid_credentials"}'
+        values: '0+3000x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: AuthLoginFailureSurge
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: 'Failed logins above 20/s: credential stuffing? Turn the WAF CAPTCHA rule on', runbook_url: docs/ops/metrics.md }
+  - name: audit writer failing
+    interval: 1m
+    input_series:
+      - series: 'audit_batch_failures_total{job="auth-worker"}'
+        values: '0+1x15'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: AuditWriterFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: auth-worker }
+            exp_annotations: { summary: 'Audit batches keep failing (NATS or PostgreSQL); rows are delayed, not lost', runbook_url: docs/ops/metrics.md }

@@ -36,7 +36,9 @@
     "test:gateway": "vitest run --project gateway",
     "test:chaos": "vitest run --project chaos",
     "bench:agent": "node scripts/bench/run-bench.mjs",
-    "bench:auth": "node scripts/bench/run-auth-bench.mjs"
+    "bench:auth": "node scripts/bench/run-auth-bench.mjs",
+    "ops:revoke": "node dist/ops/revoke.js",
+    "deploy:check": "node scripts/deploy/check.mjs"
   },
   "dependencies": {
     "@nats-io/jetstream": "3.4.0",

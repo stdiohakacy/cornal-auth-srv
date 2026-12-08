@@ -116,12 +116,24 @@ export const EnvSchema = z
       .default('false')
       .transform((value) => value === 'true'),
     REDIS_URL: z.url(),
-    NATS_URL: z.url(),
+    /** One or more `nats://` URLs (comma-separated): the client fails over between them. */
+    NATS_URL: z
+      .string()
+      .transform((raw) => raw.split(',').map((url) => url.trim()))
+      .pipe(z.array(z.url({ protocol: /^nats$/ })).min(1)),
+    /** `host[:port]` list: connect to Redis through Sentinel (REDIS_URL then gives db/password). */
+    REDIS_SENTINELS: z
+      .string()
+      .regex(/^\s*[\w.-]+(:\d{1,5})?(\s*,\s*[\w.-]+(:\d{1,5})?)*\s*$/)
+      .optional(),
+    REDIS_SENTINEL_NAME: z.string().min(1).default('mymaster'),
     /** Worker role: run the audit writer loop. Off in tests (they drive one batch at a time). */
     AUDIT_WRITER_ENABLED: z
       .enum(['true', 'false'])
       .default('true')
       .transform((value) => value === 'true'),
+    /** JetStream replicas of the audit stream (3 on a 3-node NATS cluster). */
+    AUDIT_STREAM_REPLICAS: z.coerce.number().int().min(1).max(5).default(1),
     /** JetStream stream holding `audit.>` messages until the audit writer stores them. */
     AUDIT_STREAM: z
       .string()

@@ -17,6 +17,13 @@ const AgentEnvSchema = z.object({
   AUTH_API_URL: z.url(),
   INTERNAL_API_TOKEN: z.string().min(32),
   REDIS_URL: z.url(),
+  REDIS_SENTINELS: z
+    .string()
+    .regex(/^\s*[\w.-]+(:\d{1,5})?(\s*,\s*[\w.-]+(:\d{1,5})?)*\s*$/)
+    .optional(),
+  REDIS_SENTINEL_NAME: z.string().min(1).default('mymaster'),
+  /** JWKS background refresh; a published key is trusted at most this long after it appears. */
+  AGENT_JWKS_REFRESH_MS: z.coerce.number().int().min(1000).default(300_000),
   JWT_ISSUER: z.url().default('http://localhost:3000'),
   JWT_AUDIENCE: z.string().min(1).default('cornal-platform'),
   /** Paths answered 503 while the revocation feed is stale; others fail open with an alert. */

@@ -62,6 +62,12 @@ Sources: `../CORNAL_AUTH_ARCHITECTURE_PLAYBOOK.md`, `../CORNAL_AUTH_SYSTEM_DESIG
 - authz-agent (`src/agent/`): plain `node:http`; reads `process.env` only in `agent-config.ts`; reuses `src/sdk` and the framework-free `RevocationFeed`. Nothing it imports may pull in `@nestjs/*`, typeorm or pg (`agent-imports.spec.ts`). Probes on the admin port only.
 - Gateway (`deploy/envoy/envoy.yaml`): Envoy strips client `x-cornal-*` on every route; `/internal/*` is never routed from the edge. A new public route must be added there with ext_authz explicitly disabled; everything else goes through ext_authz.
 
+## Deployment
+- Kustomize in `deploy/k8s/`; every change passes `pnpm deploy:check` (schemas, alert rule tests, Envoy validate, policy: probes, requests/limits, non-root, read-only root, drop ALL, prod `maxUnavailable: 0` + zone spread + PDB, pinned images, no Secret data). Secrets are referenced by name only.
+- The k8s Envoy config (`deploy/k8s/base/envoy.yaml`) mirrors `deploy/envoy/envoy.yaml`: change both.
+- A new alert needs a promtool test in `deploy/k8s/tests/alerts.test.yaml` and a line in `docs/ops/metrics.md`.
+- One-shot ops commands live in `src/ops/` on `AppModule.forOps()` and write only through use cases.
+
 ## Dependencies
 - Node built-ins first (crypto, AsyncLocalStorage, process.loadEnvFile), then first-party @nestjs/*, then others.
 - Every new package must satisfy pnpm minimumReleaseAge (14 days). Never add it to minimumReleaseAgeExclude without asking.

@@ -61,6 +61,10 @@ gate never queued (0 × 503). The production sizing in §0.2 keeps its 2× headr
 - **99.99 % availability** cannot be measured on one machine; it follows from the topology (3 AZ,
   PDB, `maxUnavailable=0`, HA data stores) defined in 11c.
 
+## Runbooks
+
+See `docs/ops/runbooks/` (rehearsal tables inside each). Open after 11c: CloudNativePG promotion on staging; fail-open policy sign-off.
+
 ## Reproduce
 
 ```bash

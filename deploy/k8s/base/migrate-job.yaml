@@ -1,0 +1,47 @@
+# Schema migrations, straight to the primary (never through the pooler). Run before each rollout:
+#   kubectl -n cornal-auth delete job auth-migrate --ignore-not-found && kubectl apply -k <overlay>
+#   kubectl -n cornal-auth wait --for=condition=complete job/auth-migrate --timeout=5m
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: auth-migrate
+  labels:
+    app.kubernetes.io/name: auth-migrate
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: auth-migrate
+    spec:
+      restartPolicy: Never
+      serviceAccountName: cornal-auth
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: migrate
+          image: auth-srv
+          command: [node, dist/database/migrate.js]
+          envFrom:
+            - configMapRef: { name: auth-config }
+            - secretRef: { name: auth-secrets }
+          env:
+            - { name: DB_USER, valueFrom: { secretKeyRef: { name: auth-db-app, key: username } } }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: auth-db-app, key: password } } }
+            - { name: REDIS_PASSWORD, valueFrom: { secretKeyRef: { name: redis-auth, key: password } } }
+            - { name: DATABASE_URL, value: 'postgres://$(DB_USER):$(DB_PASSWORD)@auth-db-rw:5432/cornal_auth' }
+            - { name: DATABASE_DIRECT_URL, value: 'postgres://$(DB_USER):$(DB_PASSWORD)@auth-db-rw:5432/cornal_auth' }
+            - { name: REDIS_URL, value: 'redis://:$(REDIS_PASSWORD)@redis:6379/0' }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }

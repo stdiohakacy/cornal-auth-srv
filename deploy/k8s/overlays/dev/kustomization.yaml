@@ -1,0 +1,18 @@
+# Development / staging-lite: one replica of every stateless workload; the data stores keep
+# their HA shape (operators need it to elect). No HPA, no PDB.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+replicas:
+  - { name: auth-login, count: 1 }
+  - { name: auth-api, count: 1 }
+  - { name: auth-worker, count: 1 }
+  - { name: gateway, count: 1 }
+images:
+  - name: auth-srv
+    newName: ghcr.io/cornal/auth-srv
+    newTag: dev
+  - name: authz-agent
+    newName: ghcr.io/cornal/authz-agent
+    newTag: dev

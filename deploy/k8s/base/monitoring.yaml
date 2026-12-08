@@ -1,0 +1,30 @@
+# Prometheus Operator scrape config (catalog: docs/ops/metrics.md). /metrics listens on its own
+# port in every pod; the gateway never routes it.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: auth-srv
+spec:
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [auth-login, auth-api, auth-worker]
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: authz-agent
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateway
+  podMetricsEndpoints:
+    # the cluster primary answers with the sum over the agent's workers
+    - port: agent-metrics
+      path: /metrics
+      interval: 15s

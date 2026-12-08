@@ -22,6 +22,8 @@ Auth service của hệ thống microservices cornal.
 - Gateway: `docker compose --profile gateway up -d --build --wait` (Envoy :8080 → authz-agent qua UDS → echo; auth-srv chạy trên host :3901) · `pnpm build && pnpm test:gateway` · `pnpm bench:agent` (k6 10k RPS, cần profile gateway + bench)
 - Metrics: auth-srv `GET /metrics` trên `METRICS_PORT` (mặc định 9464, `0` = tắt) · agent trên `AGENT_METRICS_PORT` (9902) · danh mục `docs/ops/metrics.md` · ma trận test bảo mật `docs/security-test-matrix.md`
 - Tải: `pnpm build && pnpm bench:auth` (login 150 RPS + refresh 250 RPS, DB riêng `cornal_auth_bench`, cần profile gateway) · Chaos: `pnpm test:chaos` (cần profile gateway; dừng/bật lại postgres, redis, nats — chạy riêng, không nằm trong `test:all`) · báo cáo `docs/ops/nfr-report.md`
+- K8s: `deploy/k8s/` (Kustomize base + overlays dev/prod) · `pnpm deploy:check` (render + kubeconform + promtool + envoy validate + policy; cần Docker) · runbook `docs/ops/runbooks/` · thu hồi hàng loạt `pnpm build && pnpm ops:revoke -- --user|--org <uuid>|--all-sessions [--dry-run]`
+- Redis Sentinel local: `docker compose --profile sentinel up -d --wait` rồi `TEST_SENTINEL=1 pnpm vitest run --project integration test/integration/redis-sentinel.int-spec.ts`
 - Node 24 (`.nvmrc`); env mẫu ở `.env.example` (`main.ts` tự nạp `.env` nếu có)
 
 ## Quy ước

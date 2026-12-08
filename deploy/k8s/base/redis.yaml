@@ -1,0 +1,177 @@
+# Redis 7: 3 data nodes (one primary, two replicas) + 3 Sentinels (quorum 2). Clients connect
+# through the Sentinels (REDIS_SENTINELS) and follow a failover without restart (proved by
+# test/integration/redis-sentinel.int-spec.ts). Password: Secret redis-auth (key `password`).
+# Runbook: docs/ops/runbooks/redis-outage.md.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-scripts
+data:
+  # A restarted pod asks the Sentinels who the primary is, instead of assuming redis-0.
+  start-redis.sh: |
+    #!/bin/sh
+    set -eu
+    ME="${POD_NAME}.redis"
+    PRIMARY=""
+    for s in 0 1 2; do
+      PRIMARY=$(redis-cli -h "redis-sentinel-$s.redis-sentinel" -p 26379 --raw \
+        sentinel get-master-addr-by-name mymaster 2>/dev/null | head -n 1) && [ -n "$PRIMARY" ] && break || true
+    done
+    [ -z "$PRIMARY" ] && PRIMARY="redis-0.redis"
+    ARGS="--port 6379 --dir /data --appendonly yes --requirepass $REDIS_PASSWORD --masterauth $REDIS_PASSWORD --replica-announce-ip $ME"
+    if [ "$PRIMARY" = "$ME" ] || [ "${PRIMARY%%.*}" = "$POD_NAME" ]; then
+      exec redis-server $ARGS
+    fi
+    exec redis-server $ARGS --replicaof "$PRIMARY" 6379
+  start-sentinel.sh: |
+    #!/bin/sh
+    set -eu
+    cat > /etc/sentinel/sentinel.conf <<CONF
+    port 26379
+    sentinel resolve-hostnames yes
+    sentinel announce-hostnames yes
+    sentinel announce-ip ${POD_NAME}.redis-sentinel
+    sentinel monitor mymaster redis-0.redis 6379 2
+    sentinel auth-pass mymaster ${REDIS_PASSWORD}
+    sentinel down-after-milliseconds mymaster 5000
+    sentinel failover-timeout mymaster 30000
+    sentinel parallel-syncs mymaster 1
+    CONF
+    exec redis-server /etc/sentinel/sentinel.conf --sentinel
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  labels: &labels
+    app.kubernetes.io/name: redis
+spec:
+  serviceName: redis
+  replicas: 3
+  selector:
+    matchLabels: *labels
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: redis
+          image: redis:7.4.2-alpine
+          command: [sh, /scripts/start-redis.sh]
+          ports:
+            - { name: redis, containerPort: 6379 }
+          env:
+            - { name: POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
+            - { name: REDIS_PASSWORD, valueFrom: { secretKeyRef: { name: redis-auth, key: password } } }
+          resources:
+            requests: { cpu: 500m, memory: 1Gi }
+            limits: { cpu: '1', memory: 1Gi }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          livenessProbe:
+            exec: { command: [sh, -c, 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning ping'] }
+            periodSeconds: 10
+          readinessProbe:
+            exec: { command: [sh, -c, 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning ping'] }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+      volumes:
+        - { name: scripts, configMap: { name: redis-scripts } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 10Gi } }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis-sentinel
+  labels: &sentinelLabels
+    app.kubernetes.io/name: redis-sentinel
+spec:
+  serviceName: redis-sentinel
+  replicas: 3
+  selector:
+    matchLabels: *sentinelLabels
+  template:
+    metadata:
+      labels: *sentinelLabels
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: sentinel
+          image: redis:7.4.2-alpine
+          command: [sh, /scripts/start-sentinel.sh]
+          ports:
+            - { name: sentinel, containerPort: 26379 }
+          env:
+            - { name: POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
+            - { name: REDIS_PASSWORD, valueFrom: { secretKeyRef: { name: redis-auth, key: password } } }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          livenessProbe:
+            exec: { command: [redis-cli, -p, '26379', ping] }
+            periodSeconds: 10
+          readinessProbe:
+            exec: { command: [redis-cli, -p, '26379', sentinel, get-master-addr-by-name, mymaster] }
+            periodSeconds: 5
+          volumeMounts:
+            # Sentinel rewrites its own config file
+            - { name: sentinel-config, mountPath: /etc/sentinel }
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+      volumes:
+        - { name: sentinel-config, emptyDir: {} }
+        - { name: scripts, configMap: { name: redis-scripts } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  labels:
+    app.kubernetes.io/name: redis
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: redis
+  ports:
+    - { name: redis, port: 6379, targetPort: redis }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-sentinel
+  labels:
+    app.kubernetes.io/name: redis-sentinel
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: redis-sentinel
+  ports:
+    - { name: sentinel, port: 26379, targetPort: sentinel }

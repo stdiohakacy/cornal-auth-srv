@@ -23,9 +23,10 @@ export class NatsClient {
    * overlapping subjects, so tests get their own prefix next to the real `AUDIT` stream.
    */
   constructor(
-    private readonly url: string,
+    private readonly servers: readonly string[],
     readonly streamName: string,
     private readonly subjectPrefix = '',
+    private readonly replicas = 1,
   ) {}
 
   /** NATS subject an outbox topic is published on. */
@@ -35,7 +36,7 @@ export class NatsClient {
 
   connection(): Promise<NatsConnection> {
     this.#connection ??= connect({
-      servers: this.url,
+      servers: [...this.servers],
       timeout: CONNECT_TIMEOUT_MS,
       name: 'cornal-auth-srv',
     }).catch((error: unknown) => {
@@ -64,6 +65,7 @@ export class NatsClient {
           retention: RetentionPolicy.Limits,
           max_age: nanos(7 * DAY_MS),
           duplicate_window: nanos(minutes(2)),
+          num_replicas: this.replicas,
         });
       }
     })().catch((error: unknown) => {

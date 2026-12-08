@@ -106,6 +106,8 @@ services:
       AGENT_WORKERS: '2'
       AGENT_ADMIN_PORT: '9901'
       AGENT_METRICS_PORT: '9902'
+      # runbook rehearsals (test/chaos/runbooks.chaos-spec.ts) shorten the 5 min refresh
+      AGENT_JWKS_REFRESH_MS: ${GATEWAY_JWKS_REFRESH_MS:-300000}
       AUTH_API_URL: http://host.docker.internal:3901
       INTERNAL_API_TOKEN: ${GATEWAY_INTERNAL_TOKEN:-gateway-internal-token-000000000000000}
       REDIS_URL: redis://redis-gw:6379
@@ -146,6 +148,41 @@ services:
     depends_on:
       authz-agent: { condition: service_healthy }
       echo: { condition: service_started }
+
+  # --- Redis Sentinel (`--profile sentinel`): proves the client follows a failover
+  # (test/integration/redis-sentinel.int-spec.ts, TEST_SENTINEL=1). Hostnames are announced so a
+  # host-side client can map them to the published ports (ioredis natMap).
+  redis-s1:
+    profiles: ['sentinel']
+    image: redis:7-alpine
+    command: ['redis-server', '--replica-announce-ip', 'redis-s1']
+    ports:
+      - '6391:6379'
+  redis-s2:
+    profiles: ['sentinel']
+    image: redis:7-alpine
+    command:
+      ['redis-server', '--replicaof', 'redis-s1', '6379', '--replica-announce-ip', 'redis-s2']
+    ports:
+      - '6392:6379'
+    depends_on: [redis-s1]
+  redis-sentinel:
+    profiles: ['sentinel']
+    image: redis:7-alpine
+    command:
+      - sh
+      - -c
+      - >-
+        printf 'port 26379\nsentinel resolve-hostnames yes\nsentinel announce-hostnames yes\nsentinel monitor auth redis-s1 6379 1\nsentinel down-after-milliseconds auth 2000\nsentinel failover-timeout auth 10000\n' > /tmp/sentinel.conf &&
+        redis-server /tmp/sentinel.conf --sentinel
+    ports:
+      - '26379:26379'
+    depends_on: [redis-s1, redis-s2]
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-p', '26379', 'sentinel', 'get-master-addr-by-name', 'auth']
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
   # --- Load test (`--profile bench`, with `gateway`): see scripts/bench/run-bench.mjs.
   authz-agent-tcp:

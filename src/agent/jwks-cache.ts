@@ -35,7 +35,12 @@ export class JwksCache {
     private readonly fetchJwks: () => Promise<JSONWebKeySet>,
     private readonly nowMs: () => number,
     private readonly logger: FeedLogger,
-  ) {}
+    policy: { everyMs?: number } = {},
+  ) {
+    this.#everyMs = policy.everyMs ?? JWKS_REFRESH.everyMs;
+  }
+
+  readonly #everyMs: number;
 
   get loaded(): boolean {
     return this.#loaded;
@@ -97,7 +102,7 @@ export class JwksCache {
 
   #schedule(): void {
     if (this.#stopped) return;
-    const delay = this.#loaded ? JWKS_REFRESH.everyMs : JWKS_REFRESH.retryMs;
+    const delay = this.#loaded ? this.#everyMs : JWKS_REFRESH.retryMs;
     this.#timer = setTimeout(() => {
       void this.refresh().then(() => this.#schedule());
     }, delay);

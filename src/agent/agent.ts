@@ -2,11 +2,11 @@ import { chmodSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { JSONWebKeySet } from 'jose';
-import { Redis } from 'ioredis';
 import { pino } from 'pino';
 import { RevocationFeed } from '#src/modules/revocation/infrastructure/revocation-feed.js';
 import { REVOCATION_STREAM } from '#src/modules/revocation/infrastructure/revocation-stream.js';
 import { RevocationMap } from '#src/sdk/revocation-map.js';
+import { createRedisClient } from '#src/shared/infrastructure/redis/redis-connection.js';
 import { seconds } from '#src/shared/domain/duration.js';
 import type { AgentConfig } from './agent-config.js';
 import { authorize } from './authorize.js';
@@ -68,7 +68,7 @@ export async function startAgent(
     warn: (message: string) => logger.warn(message),
     debug: (message: string) => logger.debug(message),
   };
-  const redis = new Redis(config.REDIS_URL, {
+  const redis = createRedisClient(config, {
     lazyConnect: true,
     enableOfflineQueue: false,
     maxRetriesPerRequest: 1,
@@ -117,6 +117,7 @@ export async function startAgent(
     },
     nowMs,
     feedLogger,
+    { everyMs: config.AGENT_JWKS_REFRESH_MS },
   );
   jwksRef = jwks;
   await Promise.all([jwks.start(), feed.start()]);

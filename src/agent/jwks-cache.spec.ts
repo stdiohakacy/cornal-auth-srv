@@ -130,6 +130,30 @@ describe('JwksCache', () => {
     expect((await verify(await tokenBy(k1)))?.sub).toBe('u1');
   });
 
+  it('refreshes on the configured interval', async () => {
+    vi.useFakeTimers();
+    try {
+      const fast = new JwksCache(
+        async () => {
+          fetches += 1;
+          return published;
+        },
+        () => now,
+        silent,
+        { everyMs: 2000 },
+      );
+      await fast.start();
+      expect(fetches).toBe(1);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(fetches).toBe(2);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(fetches).toBe(3);
+      fast.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is not loaded until the first fetch succeeds', async () => {
     const k1 = await signer('k1');
     published = { keys: [k1.jwk] };

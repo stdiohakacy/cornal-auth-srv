@@ -5,7 +5,8 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
-import { Redis } from 'ioredis';
+import type { Redis } from 'ioredis';
+import { createRedisClient } from './redis-connection.js';
 import { APP_CONFIG, type AppConfig } from '#src/config/env.schema.js';
 import { ReadinessRegistry } from '#src/health/readiness.registry.js';
 
@@ -22,7 +23,7 @@ export const REDIS = Symbol('REDIS');
       provide: REDIS,
       inject: [APP_CONFIG],
       useFactory: (config: AppConfig) =>
-        new Redis(config.REDIS_URL, {
+        createRedisClient(config, {
           enableOfflineQueue: false,
           maxRetriesPerRequest: 1,
         }),

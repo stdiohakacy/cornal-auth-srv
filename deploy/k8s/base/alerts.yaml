@@ -1,0 +1,94 @@
+# Alerts from docs/ops/metrics.md. Each one has a fire / no-fire test in
+# deploy/k8s/tests/alerts.test.yaml (promtool, `pnpm deploy:check`).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cornal-auth
+spec:
+  groups:
+    - name: cornal-auth.app
+      rules:
+        - alert: AuthEventLoopDelayHigh
+          expr: max by (job, pod) (nodejs_eventloop_lag_p99_seconds) > 0.1
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: 'Event-loop delay p99 above 100 ms on {{ $labels.pod }}'
+            runbook_url: docs/ops/metrics.md
+        - alert: AuthHighServiceUnavailableRate
+          expr: |
+            sum by (job) (rate(http_requests_total{status="503"}[5m]))
+              / sum by (job) (rate(http_requests_total[5m])) > 0.01
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: 'More than 1 % of {{ $labels.job }} responses are 503 (Argon2 saturation, DB or Redis outage)'
+            runbook_url: docs/ops/runbooks/redis-outage.md
+        - alert: AuthRefreshTokenReuse
+          expr: sum by (job) (rate(auth_domain_events_total{type="session.refresh_reuse_detected"}[10m])) > 0.1
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: 'Refresh-token reuse above 6/min: possible token theft'
+            runbook_url: docs/ops/runbooks/mass-revocation.md
+        - alert: AuthLoginFailureSurge
+          # tune to ~10× the observed baseline; this is the WAF CAPTCHA trigger (SD§5)
+          expr: sum (rate(auth_login_failures_total[5m])) > 20
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: 'Failed logins above 20/s: credential stuffing? Turn the WAF CAPTCHA rule on'
+            runbook_url: docs/ops/metrics.md
+    - name: cornal-auth.outbox
+      rules:
+        - alert: AuthOutboxDeadLetters
+          expr: max by (job) (auth_outbox_dead_letters) > 0
+          for: 2m
+          labels: { severity: warning }
+          annotations:
+            summary: 'Dead-lettered outbox messages: inspect and requeue'
+            runbook_url: docs/ops/metrics.md
+        - alert: AuthOutboxBacklog
+          expr: max by (job) (auth_outbox_pending_messages) > 1000
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: 'Outbox backlog above 1 000 for 10 min (workers down or NATS unreachable)'
+            runbook_url: docs/ops/metrics.md
+        - alert: AuthOutboxGaugesUnavailable
+          expr: min by (job) (auth_outbox_pending_messages) < 0
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: 'Workers cannot read the outbox: database unreachable'
+            runbook_url: docs/ops/runbooks/postgres-failover.md
+        - alert: AuditWriterFailing
+          expr: sum by (job) (increase(audit_batch_failures_total[10m])) > 0
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: 'Audit batches keep failing (NATS or PostgreSQL); rows are delayed, not lost'
+            runbook_url: docs/ops/metrics.md
+    - name: cornal-auth.gateway
+      rules:
+        - alert: AuthzRevocationFeedStale
+          expr: max by (job, pod) (authz_feed_stale_seconds) > 30
+          for: 1m
+          labels: { severity: critical }
+          annotations:
+            summary: 'Agent revocation feed stale > 30 s on {{ $labels.pod }}: fail-open window (SD§1.3)'
+            runbook_url: docs/ops/runbooks/fail-open-policy.md
+        - alert: AuthzFailingOpen
+          expr: sum by (job) (rate(authz_decisions_total{result="stale_open"}[5m])) > 0
+          for: 1m
+          labels: { severity: critical }
+          annotations:
+            summary: 'The agent is letting requests through without a fresh revocation feed'
+            runbook_url: docs/ops/runbooks/fail-open-policy.md
+        - alert: AuthzRevocationLagHigh
+          expr: histogram_quantile(0.99, sum by (job, le) (rate(authz_revocation_lag_seconds_bucket[5m]))) > 5
+          for: 2m
+          labels: { severity: critical }
+          annotations:
+            summary: 'Revocations take more than 5 s to reach the agents (p99)'
+            runbook_url: docs/ops/runbooks/redis-outage.md
