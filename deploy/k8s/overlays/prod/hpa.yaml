@@ -1,0 +1,16 @@
+# auth-login scales on CPU 50 % (SD§0.2: 150 RPS burst ≈ 5.3 busy vCPU → 12 vCPU at 50 %).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: auth-login }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: auth-login }
+  minReplicas: 3
+  maxReplicas: 12
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 50 }
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300

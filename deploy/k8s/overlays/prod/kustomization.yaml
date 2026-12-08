@@ -1,0 +1,45 @@
+# Production: 3 zones, rollouts never drop below the desired count, PDBs, auth-login HPA.
+# Image tags are set by CI: `kustomize edit set image auth-srv=ghcr.io/cornal/auth-srv:<git-sha>`.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - pdb.yaml
+  - hpa.yaml
+images:
+  - name: auth-srv
+    newName: ghcr.io/cornal/auth-srv
+    newTag: 1.0.0
+  - name: authz-agent
+    newName: ghcr.io/cornal/authz-agent
+    newTag: 1.0.0
+patches:
+  # spread every workload over the zones; matchLabelKeys scopes each spread to its own app
+  - target: { kind: Deployment }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: topology.kubernetes.io/zone
+            whenUnsatisfiable: DoNotSchedule
+            labelSelector:
+              matchLabels: { app.kubernetes.io/part-of: cornal-auth }
+            matchLabelKeys: [app.kubernetes.io/name, pod-template-hash]
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels: { app.kubernetes.io/part-of: cornal-auth }
+            matchLabelKeys: [app.kubernetes.io/name, pod-template-hash]
+  - target: { kind: StatefulSet }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: topology.kubernetes.io/zone
+            whenUnsatisfiable: DoNotSchedule
+            labelSelector:
+              matchLabels: { app.kubernetes.io/part-of: cornal-auth }
+            matchLabelKeys: [app.kubernetes.io/name]

@@ -5,6 +5,7 @@ import { AppModule } from './app.module.js';
 import { parseConfig } from './config/env.schema.js';
 import { setupOpenApi } from './openapi/app-openapi.js';
 import { MetricsRegistry } from './shared/infrastructure/metrics/metrics-registry.js';
+import { MetricsServerLifecycle } from './shared/infrastructure/metrics/metrics-server.lifecycle.js';
 import { startMetricsServer } from './shared/infrastructure/metrics/metrics-server.js';
 import { configureHttp } from './shared/infrastructure/http/configure-http.js';
 
@@ -29,11 +30,14 @@ async function bootstrap(): Promise<void> {
   setupOpenApi(app, config.value);
   app.enableShutdownHooks();
   await app.listen(config.value.PORT);
-  const metrics = await startMetricsServer(
-    app.get(MetricsRegistry),
-    config.value.METRICS_PORT,
-  );
-  process.once('SIGTERM', () => metrics?.close());
+  app
+    .get(MetricsServerLifecycle)
+    .attach(
+      await startMetricsServer(
+        app.get(MetricsRegistry),
+        config.value.METRICS_PORT,
+      ),
+    );
 }
 
 await bootstrap();

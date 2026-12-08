@@ -1,0 +1,83 @@
+# `worker` role (SD§3.1): outbox consumers, audit writer, scheduled jobs (idempotent, lock-free).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-worker
+  labels: &labels
+    app.kubernetes.io/name: auth-worker
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels: *labels
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      serviceAccountName: cornal-auth
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext: &podSecurity
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: auth-srv
+          image: auth-srv
+          ports:
+            - { name: http, containerPort: 3000 }
+            - { name: metrics, containerPort: 9464 }
+          envFrom: &envFrom
+            - configMapRef: { name: auth-config }
+            - secretRef: { name: auth-secrets }
+          env:
+            - { name: APP_ROLE, value: worker }
+            - { name: PORT, value: '3000' }
+            - &dbUser { name: DB_USER, valueFrom: { secretKeyRef: { name: auth-db-app, key: username } } }
+            - &dbPassword { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: auth-db-app, key: password } } }
+            - &redisPassword { name: REDIS_PASSWORD, valueFrom: { secretKeyRef: { name: redis-auth, key: password } } }
+            - &dbUrl { name: DATABASE_URL, value: 'postgres://$(DB_USER):$(DB_PASSWORD)@auth-db-pooler-rw:5432/cornal_auth' }
+            - &dbDirect { name: DATABASE_DIRECT_URL, value: 'postgres://$(DB_USER):$(DB_PASSWORD)@auth-db-rw:5432/cornal_auth' }
+            - &redisUrl { name: REDIS_URL, value: 'redis://:$(REDIS_PASSWORD)@redis:6379/0' }
+          resources:
+            requests: { cpu: 250m, memory: 384Mi }
+            limits: { cpu: '1', memory: 768Mi }
+          securityContext: &containerSecurity
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          livenessProbe: &liveness
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe: &readiness
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          lifecycle: &lifecycle
+            # let endpoints drop the pod before SIGTERM closes the listener
+            preStop: { sleep: { seconds: 5 } }
+          volumeMounts: &tmp
+            - { name: tmp, mountPath: /tmp }
+      volumes: &tmpVolume
+        - { name: tmp, emptyDir: {} }
+---
+# No traffic: a headless Service only so the ServiceMonitor can scrape /metrics.
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth-worker
+  labels:
+    app.kubernetes.io/name: auth-worker
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: auth-worker
+  ports:
+    - { name: http, port: 3000, targetPort: http }
+    - { name: metrics, port: 9464, targetPort: metrics }

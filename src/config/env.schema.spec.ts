@@ -32,6 +32,41 @@ describe('parseConfig', () => {
     expect(result.error).toContain('GOOGLE_OIDC_CLIENT_SECRET');
   });
 
+  it('NATS_URL accepts a comma-separated list of nats:// URLs', () => {
+    const ok = parseConfig({
+      ...minimalEnv,
+      NATS_URL: 'nats://nats-0:4222, nats://nats-1:4222,nats://nats-2:4222',
+    });
+    expect(ok.ok && ok.value.NATS_URL).toEqual([
+      'nats://nats-0:4222',
+      'nats://nats-1:4222',
+      'nats://nats-2:4222',
+    ]);
+    expect(
+      parseConfig({ ...minimalEnv, NATS_URL: 'nats://a:4222,not a url' }).ok,
+    ).toBe(false);
+  });
+
+  it('REDIS_SENTINELS must be host[:port] entries', () => {
+    expect(
+      parseConfig({ ...minimalEnv, REDIS_SENTINELS: 's0:26379,s1' }).ok,
+    ).toBe(true);
+    expect(
+      parseConfig({ ...minimalEnv, REDIS_SENTINELS: 's0:notaport' }).ok,
+    ).toBe(false);
+  });
+
+  it('AUDIT_STREAM_REPLICAS defaults to 1 and is capped at 5', () => {
+    const ok = parseConfig(minimalEnv);
+    expect(ok.ok && ok.value.AUDIT_STREAM_REPLICAS).toBe(1);
+    expect(parseConfig({ ...minimalEnv, AUDIT_STREAM_REPLICAS: '3' }).ok).toBe(
+      true,
+    );
+    expect(parseConfig({ ...minimalEnv, AUDIT_STREAM_REPLICAS: '6' }).ok).toBe(
+      false,
+    );
+  });
+
   it('coerces PORT from string', () => {
     const result = parseConfig({ ...minimalEnv, PORT: '8080' });
 

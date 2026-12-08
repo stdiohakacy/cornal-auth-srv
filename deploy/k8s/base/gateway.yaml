@@ -1,0 +1,111 @@
+# Edge gateway (SD§1.1–1.2): Envoy + the authz-agent sidecar over a Unix socket in a shared
+# emptyDir. The agent never calls the database: JWKS and the revocation snapshot come from
+# auth-api, live revocations from Redis (through Sentinel).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  labels: &labels
+    app.kubernetes.io/name: gateway
+spec:
+  replicas: 3
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels: *labels
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      serviceAccountName: cornal-auth
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        # both containers read/write the socket directory
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: envoy
+          image: envoyproxy/envoy:v1.39.6
+          args: [-c, /etc/envoy/envoy.yaml, --log-level, warn]
+          ports:
+            - { name: http, containerPort: 8080 }
+          resources:
+            requests: { cpu: '1', memory: 256Mi }
+            limits: { cpu: '2', memory: 512Mi }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 1000
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 5
+          lifecycle:
+            preStop: { sleep: { seconds: 5 } }
+          volumeMounts:
+            - { name: envoy-config, mountPath: /etc/envoy, readOnly: true }
+            - { name: authz-socket, mountPath: /var/run/cornal }
+        - name: authz-agent
+          image: authz-agent
+          ports:
+            - { name: agent-admin, containerPort: 9901 }
+            - { name: agent-metrics, containerPort: 9902 }
+          env:
+            - { name: AGENT_SOCKET_PATH, value: /var/run/cornal/authz.sock }
+            - { name: AGENT_ADMIN_PORT, value: '9901' }
+            - { name: AGENT_METRICS_PORT, value: '9902' }
+            - { name: AGENT_WORKERS, value: '2' }
+            # approved list of fail-closed routes: docs/ops/runbooks/fail-open-policy.md
+            - { name: AGENT_FAIL_CLOSED_PREFIXES, value: '/admin,/finance' }
+            - { name: AGENT_FEED_STALE_AFTER_MS, value: '30000' }
+            - { name: AUTH_API_URL, value: 'http://auth-api:3000' }
+            - { name: JWT_ISSUER, valueFrom: { configMapKeyRef: { name: auth-config, key: JWT_ISSUER } } }
+            - { name: JWT_AUDIENCE, valueFrom: { configMapKeyRef: { name: auth-config, key: JWT_AUDIENCE } } }
+            - { name: REDIS_SENTINELS, valueFrom: { configMapKeyRef: { name: auth-config, key: REDIS_SENTINELS } } }
+            - { name: REDIS_SENTINEL_NAME, valueFrom: { configMapKeyRef: { name: auth-config, key: REDIS_SENTINEL_NAME } } }
+            - { name: INTERNAL_API_TOKEN, valueFrom: { secretKeyRef: { name: auth-secrets, key: INTERNAL_API_TOKEN } } }
+            - { name: REDIS_PASSWORD, valueFrom: { secretKeyRef: { name: redis-auth, key: password } } }
+            - { name: REDIS_URL, value: 'redis://:$(REDIS_PASSWORD)@redis:6379/0' }
+          resources:
+            requests: { cpu: '2', memory: 256Mi }
+            limits: { cpu: '2', memory: 512Mi }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          livenessProbe:
+            httpGet: { path: /livez, port: agent-admin }
+            periodSeconds: 10
+          readinessProbe:
+            # not ready until JWKS is loaded and the revocation feed is fresh
+            httpGet: { path: /readyz, port: agent-admin }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: authz-socket, mountPath: /var/run/cornal }
+      volumes:
+        - { name: envoy-config, configMap: { name: envoy-config } }
+        - { name: authz-socket, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  labels:
+    app.kubernetes.io/name: gateway
+spec:
+  selector:
+    app.kubernetes.io/name: gateway
+  ports:
+    - { name: http, port: 80, targetPort: http }

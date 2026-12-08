@@ -57,4 +57,17 @@ describe('parseAgentConfig', () => {
     });
     expect(parseAgentConfig({ ...minimal, AGENT_WORKERS: '0' }).ok).toBe(false);
   });
+
+  it('AGENT_JWKS_REFRESH_MS defaults to 5 min and refuses < 1 s', () => {
+    const base = {
+      AUTH_API_URL: 'http://auth-api:3000',
+      INTERNAL_API_TOKEN: 'i'.repeat(32),
+      REDIS_URL: 'redis://localhost:6379',
+    };
+    const parsed = parseAgentConfig(base);
+    expect(parsed.ok && parsed.value.AGENT_JWKS_REFRESH_MS).toBe(300_000);
+    expect(parseAgentConfig({ ...base, AGENT_JWKS_REFRESH_MS: '500' }).ok).toBe(
+      false,
+    );
+  });
 });

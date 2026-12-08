@@ -1,0 +1,144 @@
+# Kubernetes copy of deploy/envoy/envoy.yaml (same filters and routes; upstreams are Services).
+# Edge gateway (SD §1.1–1.2): every request is checked by the authz-agent sidecar over a Unix
+# socket, except the public auth routes. The agent's verdict headers (x-cornal-*) are the only
+# ones upstreams may trust, so any the client sends are removed first, on every route.
+static_resources:
+  listeners:
+    - name: ingress
+      address:
+        socket_address: { address: 0.0.0.0, port_value: 8080 }
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                '@type': type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: ingress
+                normalize_path: true
+                merge_slashes: true
+                route_config:
+                  name: gateway
+                  virtual_hosts:
+                    - name: all
+                      domains: ['*']
+                      routes:
+                        # Internal endpoints (revocation snapshot) are never reachable from the edge.
+                        - match: { path: /internal }
+                          direct_response: { status: 404 }
+                          typed_per_filter_config: &no_authz
+                            envoy.filters.http.ext_authz:
+                              '@type': type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthzPerRoute
+                              disabled: true
+                        - match: { prefix: /internal/ }
+                          direct_response: { status: 404 }
+                          typed_per_filter_config: *no_authz
+                        # Public: login, register, refresh, JWKS, permission catalog.
+                        - match: { prefix: /auth/ }
+                          route: { cluster: auth_login }
+                          typed_per_filter_config: *no_authz
+                        - match: { prefix: /.well-known/ }
+                          route: { cluster: auth_api }
+                          typed_per_filter_config: *no_authz
+                        - match: { prefix: /iam/ }
+                          route: { cluster: auth_api }
+                        # Everything else stands for the downstream services.
+                        - match: { prefix: / }
+                          route: { cluster: app_upstream }
+                http_filters:
+                  - name: envoy.filters.http.lua
+                    typed_config:
+                      '@type': type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+                      default_source_code:
+                        inline_string: |
+                          -- Client-supplied verdict headers must never reach an upstream.
+                          function envoy_on_request(handle)
+                            local headers = handle:headers()
+                            local spoofed = {}
+                            for key, _ in pairs(headers) do
+                              if string.sub(string.lower(key), 1, 9) == "x-cornal-" then
+                                table.insert(spoofed, key)
+                              end
+                            end
+                            for _, key in ipairs(spoofed) do
+                              headers:remove(key)
+                            end
+                          end
+                  - name: envoy.filters.http.ext_authz
+                    typed_config:
+                      '@type': type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
+                      transport_api_version: V3
+                      failure_mode_allow: false
+                      status_on_error: { code: ServiceUnavailable }
+                      # Only the bearer token goes to the agent.
+                      allowed_headers:
+                        patterns:
+                          - { exact: authorization, ignore_case: true }
+                      http_service:
+                        server_uri:
+                          uri: http://authz-agent
+                          cluster: authz_agent
+                          timeout: 0.05s
+                        authorization_response:
+                          allowed_upstream_headers:
+                            patterns:
+                              - { prefix: x-cornal-, ignore_case: true }
+                          allowed_client_headers:
+                            patterns:
+                              - { exact: www-authenticate, ignore_case: true }
+                              - { exact: retry-after, ignore_case: true }
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      '@type': type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+  clusters:
+    - name: authz_agent
+      type: STATIC
+      connect_timeout: 0.25s
+      # Fail fast when the agent is saturated instead of queueing checks that will time out
+      # (a timed-out check still costs the agent CPU). Normal load needs ~RPS x 2ms in flight.
+      circuit_breakers:
+        thresholds:
+          - priority: DEFAULT
+            max_connections: 256
+            max_pending_requests: 128
+            max_requests: 256
+      load_assignment:
+        cluster_name: authz_agent
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    pipe: { path: /var/run/cornal/authz.sock }
+    - name: auth_login
+      type: STRICT_DNS
+      dns_lookup_family: V4_ONLY
+      connect_timeout: 1s
+      load_assignment:
+        cluster_name: auth_login
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: auth-login, port_value: 3000 }
+    - name: auth_api
+      type: STRICT_DNS
+      dns_lookup_family: V4_ONLY
+      connect_timeout: 1s
+      load_assignment:
+        cluster_name: auth_api
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: auth-api, port_value: 3000 }
+    # Stand-in for the platform's own services behind the gateway: replace per environment.
+    - name: app_upstream
+      type: STRICT_DNS
+      dns_lookup_family: V4_ONLY
+      connect_timeout: 1s
+      load_assignment:
+        cluster_name: app_upstream
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: app-upstream, port_value: 8080 }

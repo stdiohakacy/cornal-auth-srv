@@ -25,6 +25,9 @@ import { assertNever } from './shared/domain/guard.js';
 import { SessionWorkerModule } from './modules/session/session-worker.module.js';
 import { MetricsModule } from './shared/infrastructure/metrics/metrics.module.js';
 import { OutboxMetricsModule } from './shared/infrastructure/metrics/outbox-metrics.module.js';
+import { IdentityCoreModule } from './modules/identity/identity-core.module.js';
+import { OrganizationCoreModule } from './modules/organization/organization-core.module.js';
+import { SessionCoreModule } from './modules/session/session-core.module.js';
 import { ClockModule } from './shared/infrastructure/clock.module.js';
 import { AppMailModule } from './shared/infrastructure/mail/mail.module.js';
 import { LoggingModule } from './shared/infrastructure/logging/logging.module.js';
@@ -68,8 +71,35 @@ function roleModules(role: AppRole) {
   }
 }
 
+/** Shared infrastructure every process needs (config, logging, DB + outbox, Redis, clock...). */
+const coreModules = (config: AppConfig) => [
+  AppConfigModule.forRoot(config),
+  RequestContextModule,
+  MetricsModule,
+  LoggingModule,
+  HealthModule,
+  PersistenceModule,
+  AccessControlCoreModule,
+  RedisModule,
+  ClockModule,
+  AppMailModule,
+];
+
 @Module({})
 export class AppModule {
+  /** One-shot ops commands (`src/ops/`): use cases only, no controllers, consumers or jobs. */
+  static forOps(config: AppConfig): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [
+        ...coreModules(config),
+        IdentityCoreModule,
+        SessionCoreModule,
+        OrganizationCoreModule,
+      ],
+    };
+  }
+
   static forRole(config: AppConfig): DynamicModule {
     return {
       module: AppModule,

@@ -64,7 +64,11 @@ describe('Audit writer (integration, NATS + PG)', () => {
   beforeAll(async () => {
     moduleRef = await createPersistenceApp();
     dataSource = moduleRef.get(DataSource);
-    client = new NatsClient(testNatsUrl(), stream, `${stream.toLowerCase()}.`);
+    client = new NatsClient(
+      [testNatsUrl()],
+      stream,
+      `${stream.toLowerCase()}.`,
+    );
     transport = new JetStreamTransport(client);
     feed = new JetStreamAuditFeed(client);
     pg = new PgAuditLogWriter(dataSource);

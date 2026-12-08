@@ -24,7 +24,11 @@ describe('JetStreamTransport (integration, NATS)', () => {
   let transport: JetStreamTransport;
 
   beforeAll(() => {
-    client = new NatsClient(testNatsUrl(), stream, `${stream.toLowerCase()}.`);
+    client = new NatsClient(
+      [testNatsUrl()],
+      stream,
+      `${stream.toLowerCase()}.`,
+    );
     transport = new JetStreamTransport(client);
   });
 
@@ -67,7 +71,7 @@ describe('JetStreamTransport (integration, NATS)', () => {
 
   it('publish throws when NATS is unreachable', async () => {
     const down = new JetStreamTransport(
-      new NatsClient('nats://127.0.0.1:1', stream, 'down.'),
+      new NatsClient(['nats://127.0.0.1:1'], stream, 'down.'),
     );
 
     await expect(

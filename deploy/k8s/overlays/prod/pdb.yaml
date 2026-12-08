@@ -1,0 +1,48 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: auth-login }
+spec:
+  minAvailable: 2
+  selector: { matchLabels: { app.kubernetes.io/name: auth-login } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: auth-api }
+spec:
+  minAvailable: 2
+  selector: { matchLabels: { app.kubernetes.io/name: auth-api } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: auth-worker }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: auth-worker } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: gateway }
+spec:
+  minAvailable: 2
+  selector: { matchLabels: { app.kubernetes.io/name: gateway } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: redis }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: redis } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: redis-sentinel }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: redis-sentinel } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: nats }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: nats } }

@@ -396,14 +396,14 @@ Ref: SD§2.3, SD§3.3
 - [x] Each event type in the requirements produces exactly one audit row, even when the consumer runs twice.
 - [x] The query uses `audit_logs_org_idx` (check with `EXPLAIN`; `test/integration/audit-query.int-spec.ts`).
 
-## Phase 11 — Ops & NFR verification
+## Phase 11 — Ops & NFR verification ✅ (staging items open)
 
 Ref: SD§0.2, SD§1.3, SD§5
 
 > 11a done — plan `2026-11-29-phase-11a-observability-hardening.md` (metrics, Redis-only flows → 503, security tests). 11b done — plan `2026-11-29-phase-11b-load-chaos.md` (k6, chaos, NFR report). 11c = Kustomize manifests + HA configs + runbooks.
 
-- [ ] Deployment manifests: `auth-login` (HPA CPU 50%, `UV_THREADPOOL_SIZE`), `auth-api`, `auth-worker`, the agent sidecar on gateway pods. Set PDB, 3 AZs, `maxUnavailable=0`.
-- [ ] PgBouncer x2 (transaction mode, 40 server connections). PG primary + sync standby + replica. Redis with Sentinel. NATS with 3 nodes.
+- [x] Deployment manifests (11c: `deploy/k8s/`, `pnpm deploy:check`): `auth-login` (HPA CPU 50%, `UV_THREADPOOL_SIZE`), `auth-api`, `auth-worker`, the agent sidecar on gateway pods. Set PDB, 3 AZs, `maxUnavailable=0`.
+- [x] PgBouncer x2 (transaction mode, 40 server connections). PG primary + sync standby + replica. Redis with Sentinel. NATS with 3 nodes.
 - [x] Observability (11a: `docs/ops/metrics.md`):
   - Event loop delay, `HashAdmissionGate.stats`, 503 rate.
   - `revocation_lag_ms`, agent `feedStaleSince`.
@@ -414,13 +414,15 @@ Ref: SD§0.2, SD§1.3, SD§5
   - Refresh at 250 RPS.
 - [x] Chaos tests (11b: `pnpm test:chaos`; PG failover promotion → 11c runbook): kill Redis, fail over the PG primary, kill auth-login and the worker. Check against the SD§1.3 table.
 - [x] Security tests (11a: `docs/security-test-matrix.md`): brute force, credential stuffing (CAPTCHA trigger), refresh replay, TOTP replay, cross-tenant IDOR, `x-cornal-*` header spoofing.
-- [ ] Runbooks:
+- [x] Runbooks (11c: `docs/ops/runbooks/`):
   - Rotate the JWT key (routine and emergency).
   - Mass revocation.
   - Redis outage.
   - Approval of the fail-open policy.
 
 **Done when:** every NFR in the SD table is measured and recorded, and the runbooks have been rehearsed once.
+
+> 11c done — plan `2026-11-29-phase-11c-deploy-runbooks.md`. Rehearsed locally: JWT rotation (routine + emergency), mass revocation, Redis outage + Sentinel failover, PG outage (app side). Still open: CloudNativePG promotion on staging, and the fail-open policy sign-off.
 
 ---
 

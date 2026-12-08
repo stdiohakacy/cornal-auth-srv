@@ -1,0 +1,64 @@
+# PostgreSQL 17 on CloudNativePG (operator must be installed): 1 primary + 2 standbys, one of
+# them synchronous (zero data loss on failover), spread over zones. Services created by the
+# operator: auth-db-rw (primary: migrations, DATABASE_DIRECT_URL), auth-db-ro (replicas:
+# DATABASE_REPLICA_URL). App credentials: Secret auth-db-app (username/password), made by the
+# operator. Failover runbook: docs/ops/runbooks/postgres-failover.md.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: auth-db
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.5
+  minSyncReplicas: 1
+  maxSyncReplicas: 1
+  primaryUpdateStrategy: unsupervised
+  bootstrap:
+    initdb:
+      database: cornal_auth
+      owner: cornal_auth
+      secret: { name: auth-db-app }
+  postgresql:
+    parameters:
+      max_connections: '300'
+      shared_buffers: 2GB
+  storage:
+    size: 100Gi
+  resources:
+    requests: { cpu: '4', memory: 8Gi }
+    limits: { cpu: '8', memory: 8Gi }
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: topology.kubernetes.io/zone
+    podAntiAffinityType: required
+  monitoring:
+    enablePodMonitor: true
+---
+# PgBouncer ×2 in transaction mode (SD§2.4): 2 × default_pool_size = 40 server connections.
+# Service: auth-db-pooler-rw (DATABASE_URL). No session features through it (rule).
+apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata:
+  name: auth-db-pooler-rw
+spec:
+  cluster: { name: auth-db }
+  instances: 2
+  type: rw
+  pgbouncer:
+    poolMode: transaction
+    parameters:
+      default_pool_size: '20'
+      max_client_conn: '2000'
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: auth-db-pooler
+    spec:
+      containers: []
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: auth-db-pooler

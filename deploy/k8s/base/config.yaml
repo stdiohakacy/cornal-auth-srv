@@ -1,0 +1,31 @@
+# Non-secret settings shared by every auth-srv role (env.schema.ts documents each key).
+# Secrets (auth-secrets, auth-db-app, redis-auth) are referenced, never stored here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: auth-config
+data:
+  NODE_ENV: production
+  LOG_LEVEL: info
+  # one trusted hop: the gateway's Envoy appends the client address
+  TRUST_PROXY: '1'
+  METRICS_PORT: '9464'
+  OPENAPI_ENABLED: 'false'
+  OUTBOX_RELAY_ENABLED: 'true'
+  DB_POOL_MAX: '5'
+  DB_CONNECT_TIMEOUT_MS: '2000'
+  JWT_ISSUER: https://auth.example.com
+  JWT_AUDIENCE: cornal-platform
+  REDIS_SENTINELS: redis-sentinel-0.redis-sentinel:26379,redis-sentinel-1.redis-sentinel:26379,redis-sentinel-2.redis-sentinel:26379
+  REDIS_SENTINEL_NAME: mymaster
+  NATS_URL: nats://nats-0.nats:4222,nats://nats-1.nats:4222,nats://nats-2.nats:4222
+  AUDIT_STREAM: AUDIT
+  AUDIT_STREAM_REPLICAS: '3'
+  EMAIL_TRANSPORT: smtp
+  EMAIL_FROM: Cornal <no-reply@example.com>
+  EMAIL_VERIFICATION_URL: https://app.example.com/verify-email
+  APP_LOGIN_URL: https://app.example.com/login
+  PASSWORD_RESET_URL: https://app.example.com/reset-password
+  ORG_INVITATION_URL: https://app.example.com/accept-invitation
+  GOOGLE_OIDC_REDIRECT_URI: https://auth.example.com/auth/oidc/google/callback
+  OIDC_RESULT_URL: https://app.example.com/auth/oidc/callback

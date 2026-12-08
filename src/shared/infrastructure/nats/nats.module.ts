@@ -15,7 +15,12 @@ import { NatsClient } from './nats-client.js';
       provide: NatsClient,
       inject: [APP_CONFIG],
       useFactory: (config: AppConfig) =>
-        new NatsClient(config.NATS_URL, config.AUDIT_STREAM),
+        new NatsClient(
+          config.NATS_URL,
+          config.AUDIT_STREAM,
+          '',
+          config.AUDIT_STREAM_REPLICAS,
+        ),
     },
   ],
   exports: [NatsClient],
