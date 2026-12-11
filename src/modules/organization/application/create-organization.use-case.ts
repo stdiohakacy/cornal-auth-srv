@@ -1,3 +1,4 @@
+import { catchAsErr } from '#src/shared/application/catch-as-err.js';
 import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import { Membership } from '../domain/membership.js';
@@ -44,8 +45,8 @@ export class CreateOrganizationUseCase {
     const slug = Slug.create(input.slug);
     if (!slug.ok) return slug;
 
-    try {
-      return await this.uow.run(async () => {
+    return catchAsErr(SlugTakenError, () =>
+      this.uow.run(async () => {
         const now = this.clock.now();
         const org = Organization.create({
           name: input.name,
@@ -65,10 +66,7 @@ export class CreateOrganizationUseCase {
           slug: org.snapshot.slug.value,
           name: org.snapshot.name,
         });
-      });
-    } catch (error) {
-      if (error instanceof SlugTakenError) return err(error);
-      throw error;
-    }
+      }),
+    );
   }
 }

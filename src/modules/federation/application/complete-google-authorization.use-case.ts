@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { catchAsErr } from '#src/shared/application/catch-as-err.js';
 import type {
   AuditRecorder,
   Clock,
@@ -83,22 +84,29 @@ export class CompleteGoogleAuthorizationUseCase {
       !sameHash(this.secrets.hash(input.binding), pending.bindingHash)
     )
       return err(new OidcStateInvalidError());
-    const login = pending.intent.kind === 'login';
-    if (input.providerError !== undefined || input.code === undefined) {
-      const failed = new FederatedAuthenticationFailedError();
-      return login ? this.#fail(failed, null) : err(failed);
-    }
+    const { intent } = pending;
+    const login = intent.kind === 'login';
+    if (input.providerError !== undefined || input.code === undefined)
+      return this.#reject(login, new FederatedAuthenticationFailedError());
 
     const profile = await this.provider.exchange({
       code: input.code,
       codeVerifier: pending.codeVerifier,
       nonce: pending.nonce,
     });
-    if (!profile.ok) return login ? this.#fail(profile.error, null) : profile;
+    if (!profile.ok) return this.#reject(login, profile.error);
 
-    return pending.intent.kind === 'login'
+    return login
       ? this.#signIn(profile.value, input)
-      : this.#link(pending.intent.userId, profile.value);
+      : this.#link(intent.userId, profile.value);
+  }
+
+  /** Before the intent branches: a sign-in failure is audited, a link failure is not. */
+  async #reject(
+    login: boolean,
+    error: DomainError,
+  ): Promise<Result<CompletedAuthorization, DomainError>> {
+    return login ? this.#fail(error, null) : err(error);
   }
 
   /** A failed Google sign-in is a failed login (audit); a failed link from settings is not. */
@@ -151,16 +159,17 @@ export class CompleteGoogleAuthorizationUseCase {
           new FederatedAuthenticationFailedError(),
           match.userId,
         );
+      // Rule 2 auto-link. A lost race on the subject is a failed sign-in, never a 500.
       const linked = await this.#insert(match.userId, profile, true);
       return linked.ok
         ? this.#start(match, client)
-        : this.#fail(linked.error, match.userId);
+        : this.#fail(new FederatedAuthenticationFailedError(), match.userId);
     }
 
     const email = profile.email;
     if (email === null || !profile.emailVerified)
       return this.#fail(new FederatedEmailUnverifiedError(), null);
-    const created = await this.#guard(() =>
+    const created = await catchAsErr(ExternalIdentityTakenError, () =>
       this.uow.run(async () => {
         const user = await this.accounts.registerFederated(email);
         if (!user.ok) return user;
@@ -192,29 +201,23 @@ export class CompleteGoogleAuthorizationUseCase {
     const mine = await this.identities.listByUser(userId);
     if (mine.some((identity) => identity.provider === 'google'))
       return err(new AlreadyLinkedError());
-    const linked = await this.#guard(() =>
-      this.uow.run(async () => {
-        await this.identities.save(this.#identity(userId, profile, false));
-        return ok(undefined);
-      }),
-    );
+    const linked = await this.#insert(userId, profile, false);
     if (!linked.ok) return err(new ExternalIdentityTakenError());
     return ok({ kind: 'linked' });
   }
 
-  /** Rule 2 auto-link. A lost race on the subject is a failed sign-in, never a 500. */
-  async #insert(
+  /** Saves a new link; the repository's unique-violation throw on the subject comes back as an err. */
+  #insert(
     userId: string,
     profile: ExternalProfile,
     auto: boolean,
-  ): Promise<Result<void, DomainError>> {
-    const saved = await this.#guard(() =>
+  ): Promise<Result<void, ExternalIdentityTakenError>> {
+    return catchAsErr(ExternalIdentityTakenError, () =>
       this.uow.run(async () => {
         await this.identities.save(this.#identity(userId, profile, auto));
         return ok(undefined);
       }),
     );
-    return saved.ok ? saved : err(new FederatedAuthenticationFailedError());
   }
 
   #identity(
@@ -231,18 +234,6 @@ export class CompleteGoogleAuthorizationUseCase {
       auto,
       now: this.clock.now(),
     });
-  }
-
-  /** Turns the repository's unique-violation throw back into a result. */
-  async #guard<T>(
-    work: () => Promise<Result<T, DomainError>>,
-  ): Promise<Result<T, DomainError>> {
-    try {
-      return await work();
-    } catch (error) {
-      if (error instanceof ExternalIdentityTakenError) return err(error);
-      throw error;
-    }
   }
 
   async #start(

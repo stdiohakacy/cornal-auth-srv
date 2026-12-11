@@ -1,3 +1,4 @@
+import { catchAsErr } from '#src/shared/application/catch-as-err.js';
 import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import { Email } from '../domain/email.js';
@@ -24,8 +25,8 @@ export class RegisterFederatedUserUseCase {
     const email = Email.create(input.email);
     // the provider sent it; an address we cannot parse is treated like one already in use
     if (!email.ok) return err(new EmailTakenError());
-    try {
-      return await this.uow.run(async () => {
+    return catchAsErr(EmailTakenError, () =>
+      this.uow.run(async () => {
         if (await this.users.findByEmail(email.value))
           return err(new EmailTakenError());
         const user = User.registerFederated({
@@ -34,10 +35,7 @@ export class RegisterFederatedUserUseCase {
         });
         await this.users.save(user);
         return ok({ userId: user.id, tokenVersion: user.tokenVersion });
-      });
-    } catch (error) {
-      if (error instanceof EmailTakenError) return err(error);
-      throw error;
-    }
+      }),
+    );
   }
 }
