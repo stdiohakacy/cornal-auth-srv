@@ -17,6 +17,7 @@ import type {
   UserAuthStateReader,
   VerifiedUser,
 } from './ports.js';
+import { SessionIssuer } from './session-issuer.js';
 
 /** Test doubles for session use cases. Imported by *.spec.ts only. */
 export const NOW = new Date('2026-11-27T10:00:00Z');
@@ -199,4 +200,21 @@ export class InMemoryMfaChallenges implements MfaChallengeStore {
   async consume(challengeId: string) {
     this.rows.delete(challengeId);
   }
+}
+
+/** A SessionIssuer on the shared fakes: sequential refresh secrets, passthrough UoW, NOW, TTL. */
+export function sessionIssuer(deps: {
+  readonly sessions: SessionRepository;
+  readonly orgs: OrgContextReader;
+  readonly accessTokens: AccessTokenService;
+}): SessionIssuer {
+  return new SessionIssuer(
+    deps.sessions,
+    sequentialRefreshTokens(),
+    deps.accessTokens,
+    deps.orgs,
+    passthroughUow,
+    clockAt(NOW),
+    TTL,
+  );
 }

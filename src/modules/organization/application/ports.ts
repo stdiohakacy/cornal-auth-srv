@@ -1,5 +1,5 @@
 import type { Invitation } from '../domain/invitation.js';
-import type { Membership, MembershipId } from '../domain/membership.js';
+import type { Membership, MembershipId, RoleId } from '../domain/membership.js';
 import type { Role } from '../domain/role.js';
 import type { Organization, OrganizationId } from '../domain/organization.js';
 
@@ -74,7 +74,7 @@ export interface OrganizationReads {
 }
 
 export type RoleView = {
-  readonly id: string;
+  readonly id: RoleId;
   readonly key: string;
   readonly name: string;
   readonly system: boolean;
@@ -91,8 +91,8 @@ export interface UserDirectory {
 /** System role ids resolved by the catalog sync (access-control). */
 export const SYSTEM_ROLE_LOOKUP = Symbol('SYSTEM_ROLE_LOOKUP');
 export interface SystemRoleLookup {
-  ownerRoleId(): string;
-  memberRoleId(): string;
+  ownerRoleId(): RoleId;
+  memberRoleId(): RoleId;
 }
 
 /** What an invitation grants (identity stores it with the single-use token). */

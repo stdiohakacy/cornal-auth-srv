@@ -1,6 +1,7 @@
 import type { DataSource } from 'typeorm';
 import { first } from '#src/shared/domain/guard.js';
 import type { OrganizationReads, RoleView } from '../application/ports.js';
+import type { RoleId } from '../domain/membership.js';
 
 export type MembershipContextRow = {
   readonly membershipId: string;
@@ -138,7 +139,7 @@ export class OrganizationQueries implements OrganizationReads {
 
   private async roles(where: string, params: unknown[]): Promise<RoleView[]> {
     const rows: {
-      id: string;
+      id: RoleId; // trusted boundary: role ids in the database are ones we generated
       key: string;
       name: string;
       system: boolean;

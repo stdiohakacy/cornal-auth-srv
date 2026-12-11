@@ -1,6 +1,6 @@
 import { LoginUseCase } from './login.use-case.js';
+import { SecondFactorGate } from './second-factor-gate.js';
 import {
-  clockAt,
   fakeAccessTokens,
   FakeCredentials,
   FakeOrgContexts,
@@ -9,8 +9,7 @@ import {
   ORG_CONTEXT,
   InMemorySessionRepository,
   NOW,
-  passthroughUow,
-  sequentialRefreshTokens,
+  sessionIssuer,
   TTL,
 } from './session.test-support.js';
 
@@ -27,15 +26,11 @@ function setup() {
   const challenges = new InMemoryMfaChallenges();
   const useCase = new LoginUseCase(
     credentials,
-    sessions,
-    sequentialRefreshTokens(),
-    tokens.service,
-    orgs,
-    passthroughUow,
-    clockAt(NOW),
-    TTL,
-    secondFactor,
-    challenges,
+    new SecondFactorGate(
+      sessionIssuer({ sessions, orgs, accessTokens: tokens.service }),
+      secondFactor,
+      challenges,
+    ),
   );
   return { sessions, tokens, orgs, useCase, secondFactor, challenges };
 }

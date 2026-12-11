@@ -15,7 +15,7 @@ import { GetUserAuthStateUseCase } from '../identity/application/get-user-auth-s
 import { GetUserEmailsUseCase } from '../identity/application/get-user-emails.use-case.js';
 import { ListOrgInvitationsUseCase } from '../identity/application/list-org-invitations.use-case.js';
 import { RevokeOrgInvitationUseCase } from '../identity/application/revoke-org-invitation.use-case.js';
-import type { UserId } from '../identity/domain/user.js';
+import { requireId } from '#src/shared/domain/id.js';
 import { IdentityCoreModule } from '../identity/identity-core.module.js';
 import { RevocationCoreModule } from '../revocation/revocation-core.module.js';
 import { AcceptInvitationUseCase } from './application/accept-invitation.use-case.js';
@@ -86,7 +86,7 @@ import { TypeOrmRoleRepository } from './infrastructure/typeorm-role.repository.
         emails: GetUserEmailsUseCase,
       ): UserDirectory => ({
         isEmailVerified: async (userId) =>
-          (await authState.execute({ userId: userId as UserId }))
+          (await authState.execute({ userId: requireId<'User'>(userId) }))
             ?.emailVerified ?? false,
         emailsOf: (userIds) => emails.execute({ userIds }),
       }),
@@ -113,8 +113,8 @@ import { TypeOrmRoleRepository } from './infrastructure/typeorm-role.repository.
       provide: SYSTEM_ROLE_LOOKUP,
       inject: [SystemRoles],
       useFactory: (roles: SystemRoles): SystemRoleLookup => ({
-        ownerRoleId: () => roles.ids.owner,
-        memberRoleId: () => roles.ids.member,
+        ownerRoleId: () => requireId<'Role'>(roles.ids.owner),
+        memberRoleId: () => requireId<'Role'>(roles.ids.member),
       }),
     },
     provideClass(CreateOrganizationUseCase, [

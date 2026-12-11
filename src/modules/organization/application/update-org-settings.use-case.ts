@@ -4,7 +4,7 @@ import type {
 } from '#src/shared/application/ports.js';
 import { InvariantViolation } from '#src/shared/domain/domain-error.js';
 import { ok } from '#src/shared/domain/result.js';
-import type { OrganizationId } from '../domain/organization.js';
+import { findOrganizationById } from './find-organization-by-id.js';
 import type { OrganizationRepository } from './ports.js';
 
 /** Organization settings (`org:manage`). Today: the MFA requirement. */
@@ -18,7 +18,7 @@ export class UpdateOrgSettingsUseCase {
   async execute(input: { orgId: string; mfaRequired: boolean }): Promise<void> {
     await this.uow.run(async () => {
       // orgId comes from the route and matched the token's org in PermissionsGuard
-      const org = await this.orgs.findById(input.orgId as OrganizationId);
+      const org = await findOrganizationById(this.orgs, input.orgId);
       if (!org)
         throw new InvariantViolation(`Organization ${input.orgId} is missing`);
       const epoch = org.snapshot.authzEpoch;

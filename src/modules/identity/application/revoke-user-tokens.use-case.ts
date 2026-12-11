@@ -3,7 +3,7 @@ import type {
   UnitOfWork,
 } from '#src/shared/application/ports.js';
 import { ok } from '#src/shared/domain/result.js';
-import type { UserId } from '../domain/user.js';
+import { findUserById } from './find-user-by-id.js';
 import type { UserRepository } from './ports.js';
 
 /**
@@ -19,7 +19,7 @@ export class RevokeUserTokensUseCase {
 
   async execute(input: { userId: string; reason: string }): Promise<void> {
     // ids come from other modules' rows referencing users(id): trusted boundary
-    const user = await this.users.findById(input.userId as UserId);
+    const user = await findUserById(this.users, input.userId);
     if (user === undefined) return;
     await this.uow.run(async () => {
       user.revokeTokens();

@@ -1,4 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
+import { InvariantViolation } from './domain-error.js';
 
 declare const brand: unique symbol;
 
@@ -15,3 +16,10 @@ export const newId = <B extends string>(): Id<B> => randomUUIDv7() as Id<B>;
 /** Parse untrusted input (route params, token claims) into a branded id. */
 export const parseId = <B extends string>(raw: string): Id<B> | undefined =>
   UUID_PATTERN.test(raw) ? (raw as Id<B>) : undefined;
+
+/** Brand an id that must already be valid (verified token claims, our own rows); malformed = bug. */
+export const requireId = <B extends string>(raw: string): Id<B> => {
+  const id = parseId<B>(raw);
+  if (id === undefined) throw new InvariantViolation(`Malformed id: ${raw}`);
+  return id;
+};

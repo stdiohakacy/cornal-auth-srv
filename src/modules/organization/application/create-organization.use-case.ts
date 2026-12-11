@@ -1,6 +1,6 @@
 import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
-import { Membership, type RoleId } from '../domain/membership.js';
+import { Membership } from '../domain/membership.js';
 import {
   EmailNotVerifiedError,
   type InvalidSlugError,
@@ -55,7 +55,7 @@ export class CreateOrganizationUseCase {
         const owner = Membership.createOwner({
           orgId: org.id,
           userId: input.userId,
-          ownerRoleId: this.roles.ownerRoleId() as RoleId,
+          ownerRoleId: this.roles.ownerRoleId(),
           now,
         });
         await this.orgs.save(org);

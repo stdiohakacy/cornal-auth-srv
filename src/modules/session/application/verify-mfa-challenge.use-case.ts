@@ -1,25 +1,17 @@
-import type {
-  AuditRecorder,
-  Clock,
-  UnitOfWork,
-} from '#src/shared/application/ports.js';
+import type { AuditRecorder } from '#src/shared/application/ports.js';
 import { MfaErrorCode } from '#src/contracts/error-codes.js';
 import type { DomainError } from '#src/shared/domain/domain-error.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import { MfaChallengeInvalidError } from '../domain/session.errors.js';
-import type { IssuedTokens, SessionTtl } from './issued-tokens.js';
+import type { IssuedTokens } from './issued-tokens.js';
 import {
-  type AccessTokenService,
   type ClientType,
   deviceFingerprint,
   type MfaChallengeStore,
-  type OrgContextReader,
-  type RefreshTokenFactory,
   type SecondFactor,
-  type SessionRepository,
   type UserAuthStateReader,
 } from './ports.js';
-import { startSession } from './start-session.js';
+import type { SessionIssuer } from './session-issuer.js';
 
 /** RFC 8176: `otp` names the method; `mfa` says a second factor was proven (what MFA orgs check). */
 const SECOND_FACTOR_AMR = {
@@ -33,13 +25,7 @@ export class VerifyMfaChallengeUseCase {
     private readonly challenges: MfaChallengeStore,
     private readonly authState: UserAuthStateReader,
     private readonly secondFactor: SecondFactor,
-    private readonly sessions: SessionRepository,
-    private readonly refreshTokens: RefreshTokenFactory,
-    private readonly accessTokens: AccessTokenService,
-    private readonly orgs: OrgContextReader,
-    private readonly uow: UnitOfWork,
-    private readonly clock: Clock,
-    private readonly ttl: SessionTtl,
+    private readonly issuer: SessionIssuer,
     private readonly audit: AuditRecorder,
   ) {}
 
@@ -89,24 +75,13 @@ export class VerifyMfaChallengeUseCase {
     await this.challenges.consume(input.challengeId);
 
     return ok(
-      await startSession(
-        {
-          sessions: this.sessions,
-          refreshTokens: this.refreshTokens,
-          accessTokens: this.accessTokens,
-          orgs: this.orgs,
-          uow: this.uow,
-          clock: this.clock,
-          ttl: this.ttl,
-        },
-        {
-          userId: challenge.userId,
-          tokenVersion: challenge.tokenVersion,
-          amr: [...challenge.amr, ...SECOND_FACTOR_AMR[proof.value.method]],
-          ip: input.ip,
-          userAgent: input.userAgent,
-        },
-      ),
+      await this.issuer.start({
+        userId: challenge.userId,
+        tokenVersion: challenge.tokenVersion,
+        amr: [...challenge.amr, ...SECOND_FACTOR_AMR[proof.value.method]],
+        ip: input.ip,
+        userAgent: input.userAgent,
+      }),
     );
   }
 }

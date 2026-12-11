@@ -53,7 +53,7 @@ import type { AccessClaims } from '../application/ports.js';
 import { RefreshSessionUseCase } from '../application/refresh-session.use-case.js';
 import { VerifyMfaChallengeUseCase } from '../application/verify-mfa-challenge.use-case.js';
 import { SwitchOrganizationUseCase } from '../application/switch-organization.use-case.js';
-import type { SessionId } from '../domain/session.js';
+import { requireId } from '#src/shared/domain/id.js';
 import { SessionInvalidError } from '../domain/session.errors.js';
 import { AccessTokenGuard } from './access-token.guard.js';
 import { CurrentAuth } from './current-auth.decorator.js';
@@ -190,7 +190,7 @@ export class SessionController {
   ): Promise<TokenResponse> {
     const switched = unwrap(
       await this.switchUseCase.execute({
-        sessionId: auth.sid as SessionId, // verified token claim
+        sessionId: requireId<'Session'>(auth.sid), // verified token claim
         userId: auth.sub,
         orgId: body.orgId,
         tokenVersion: auth.uv,
