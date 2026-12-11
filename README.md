@@ -1,132 +1,105 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# cornal-auth-srv
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Auth service của hệ thống microservices **cornal**: đăng ký / đăng nhập, phiên (JWT + refresh token), MFA (TOTP), đăng nhập Google (OIDC), tổ chức & phân quyền, thu hồi phiên, audit log. Kèm **authz-agent** chạy sau Envoy (`ext_authz`) để xác thực request ở gateway.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Stack
 
-## Description
+- NestJS 12 (ESM), TypeScript strict, Node 24 (`.nvmrc`), pnpm
+- PostgreSQL 17 (qua PgBouncer), Redis 7 (hỗ trợ Sentinel), NATS JetStream
+- TypeORM, outbox (`@nestjs/outbox`), `jose` (JWT/JWKS), Zod (config), Pino (log), Prometheus (metrics)
+- Vitest (unit · integration · e2e · gateway · chaos), oxlint (type-aware), Prettier, k6
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## Kiến trúc
 
-## Project setup
+Một image, ba role chọn bằng `APP_ROLE` (module ghép trong `AppModule.forRole()`), để lỗi ở endpoint quản trị không kéo sập fleet login:
 
-```bash
-$ pnpm install
-```
+| Role     | Phục vụ                                                                                              |
+| -------- | ---------------------------------------------------------------------------------------------------- |
+| `login`  | `/auth/*` (register, login, refresh, logout, MFA verify, quên/đặt lại mật khẩu), Google OIDC, JWKS   |
+| `api`    | `/iam/*` (tài khoản, phiên, MFA, tổ chức, thành viên, lời mời, role, audit), `/internal/revocations` |
+| `worker` | Job định kỳ (partition audit, dọn revocation), outbox relay, ghi audit từ JetStream                  |
 
-## Compile and run the project
+Module nghiệp vụ trong `src/modules/` (mỗi module chia `domain` / `application` / `infrastructure` / `presentation`):
+
+`identity` · `session` · `mfa` · `federation` · `organization` · `access-control` · `revocation` · `audit`
+
+Thư mục khác trong `src/`: `agent/` (authz-agent, không dùng Nest/DB), `ops/` (CLI thu hồi hàng loạt), `database/` (migration), `openapi/`, `sdk/`, `contracts/`, `health/`, `config/`, `shared/`.
+
+## Bắt đầu
 
 ```bash
-# development
-$ pnpm run start
-
-# watch mode
-$ pnpm run start:dev
-
-# production mode
-$ pnpm run start:prod
+pnpm install
+cp .env.example .env              # giá trị khớp docker-compose.yml
+pnpm keys:generate >> .env        # tùy chọn: khóa ký JWT ổn định (không có thì dùng khóa tạm)
+docker compose up -d --wait       # postgres, pgbouncer, redis, nats, mailpit
+pnpm build && pnpm db:migrate     # migration chạy qua DATABASE_DIRECT_URL
+pnpm start:dev                    # http://localhost:3000 (role theo APP_ROLE)
 ```
 
-## Run tests
+- Email dev: Mailpit http://localhost:8025
+- Swagger UI: `OPENAPI_ENABLED=true` → `/docs`, JSON `/docs/openapi.json` (không bật ở production)
+- Health: `/health`, `/health/ready` · Metrics: `GET /metrics` trên `METRICS_PORT` (mặc định 9464, `0` = tắt)
+- Biến môi trường: xem chú thích trong `.env.example`. Production bắt buộc `JWT_SIGNING_KEYS`, `MFA_ENCRYPTION_KEYS`, `MFA_RECOVERY_CODE_KEY` từ secret manager.
+
+## Lệnh
+
+| Lệnh                            | Mô tả                                                                                     |
+| ------------------------------- | ----------------------------------------------------------------------------------------- |
+| `pnpm start:dev` / `start:prod` | Chạy dev (watch) / chạy `dist/main`                                                       |
+| `pnpm build`                    | Build ra `dist/`                                                                          |
+| `pnpm lint` / `pnpm format`     | oxlint type-aware / Prettier                                                              |
+| `pnpm db:migrate` / `db:revert` | Chạy migration / lùi 1 bước (cần `pnpm build` trước)                                      |
+| `pnpm keys:generate`            | Sinh `JWT_SIGNING_KEYS`                                                                   |
+| `pnpm openapi:export`           | Ghi `openapi/login.json`, `openapi/api.json` (không cần DB)                               |
+| `pnpm agent:start`              | Chạy authz-agent (`dist/agent/main.js`)                                                   |
+| `pnpm ops:revoke -- <target>`   | Thu hồi hàng loạt: `--user <uuid>` \| `--org <uuid>` \| `--all-sessions` \| `[--dry-run]` |
+| `pnpm deploy:check`             | Render Kustomize + kubeconform + promtool + envoy validate (cần Docker)                   |
+
+## Test
+
+| Lệnh                | Phạm vi                                                                            |
+| ------------------- | ---------------------------------------------------------------------------------- |
+| `pnpm test`         | Unit, không cần hạ tầng                                                            |
+| `pnpm test:int`     | Integration, cần `docker compose up -d --wait`                                     |
+| `pnpm test:e2e`     | E2E, cần `docker compose up -d --wait`                                             |
+| `pnpm test:gateway` | Envoy + authz-agent, cần profile `gateway` và `pnpm build`                         |
+| `pnpm test:all`     | unit + integration + e2e + gateway                                                 |
+| `pnpm test:chaos`   | Dừng/bật lại postgres, redis, nats (profile `gateway`; không nằm trong `test:all`) |
+| `pnpm test:cov`     | Coverage                                                                           |
+
+Global setup của integration/e2e tự tạo DB `cornal_auth_<project>` và chạy migration.
+
+## Gateway & authz-agent
 
 ```bash
-# unit tests
-$ pnpm run test
-
-# e2e tests
-$ pnpm run test:e2e
-
-# test coverage
-$ pnpm run test:cov
+docker compose --profile gateway up -d --build --wait
 ```
 
-## Deployment
+Envoy `:8080` → authz-agent qua Unix socket → upstream echo; auth-srv chạy trên host `:3901`. Agent cần `AUTH_API_URL`, `INTERNAL_API_TOKEN`, `REDIS_URL`; probe `:9901/readyz`, metrics `AGENT_METRICS_PORT` (9902); chỉ nạp file env qua `AGENT_ENV_FILE`.
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+Benchmark (cần thêm profile `bench`):
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+- `pnpm bench:agent` — k6 10k RPS qua gateway
+- `pnpm build && pnpm bench:auth` — login 150 RPS + refresh 250 RPS trên DB riêng `cornal_auth_bench`
 
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
-```
+Redis Sentinel local: `docker compose --profile sentinel up -d --wait`, rồi `TEST_SENTINEL=1 pnpm vitest run --project integration test/integration/redis-sentinel.int-spec.ts`.
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+## Triển khai
 
-## Observability
+- Docker: `Dockerfile` (một image cho mọi role)
+- Kubernetes: `deploy/k8s/` (Kustomize base + overlays `dev` / `prod`), xem `deploy/k8s/README.md`
+- Envoy: `deploy/envoy/envoy.yaml`
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+## Tài liệu
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-To add it to this project, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
-
-```bash
-$ npx @nestjs/observe link
-```
-
-It installs `@nestjs/observe`, wires it into `AppModule` and `main.ts`, and writes the app key and secret into `.env`, which every `nest start` script (`start`, `start:dev`, `start:debug`) then loads. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
-
-Or do it by hand:
-
-```bash
-$ pnpm install @nestjs/observe
-```
-
-Then follow the [setup guide](https://docs.nestjs.com/observability/sdk) - it takes a single import and an app key.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+- Metrics: `docs/ops/metrics.md`
+- Báo cáo NFR (tải, chaos): `docs/ops/nfr-report.md`
+- Runbook: `docs/ops/runbooks/` — xoay khóa JWT, thu hồi hàng loạt, failover Postgres, sự cố Redis, chính sách fail-open
+- Ma trận test bảo mật: `docs/security-test-matrix.md`
+- OpenAPI: `openapi/`
+- Roadmap & plan từng phase: `docs/superpowers/plans/`
+- Quy ước code: `CLAUDE.md`, `AGENTS.md`
 
 ## License
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+UNLICENSED — private.
