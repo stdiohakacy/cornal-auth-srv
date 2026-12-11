@@ -1,3 +1,4 @@
+import { catchAsErr } from '#src/shared/application/catch-as-err.js';
 import type { UnitOfWork } from '#src/shared/application/ports.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import { ensureCanTouch } from '../domain/authorization-policy.js';
@@ -31,21 +32,16 @@ export class DeleteRoleUseCase {
       input.orgId,
     );
     if (!actor.ok) return actor;
-    try {
-      return await this.uow.run(
-        async (): Promise<Result<void, DeleteRoleError>> => {
-          const role = await this.roles.findInOrg(input.orgId, input.roleId);
-          if (!role) return err(new RoleNotFoundError());
-          const allowed = ensureCanTouch(actor.value, role.permissions.items);
-          if (!allowed.ok) return allowed;
-          role.remove();
-          await this.roles.delete(role);
-          return ok(undefined);
-        },
-      );
-    } catch (error) {
-      if (error instanceof RoleInUseError) return err(error);
-      throw error;
-    }
+    return catchAsErr(RoleInUseError, () =>
+      this.uow.run(async (): Promise<Result<void, DeleteRoleError>> => {
+        const role = await this.roles.findInOrg(input.orgId, input.roleId);
+        if (!role) return err(new RoleNotFoundError());
+        const allowed = ensureCanTouch(actor.value, role.permissions.items);
+        if (!allowed.ok) return allowed;
+        role.remove();
+        await this.roles.delete(role);
+        return ok(undefined);
+      }),
+    );
   }
 }

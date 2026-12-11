@@ -1,6 +1,7 @@
 import type { Permission } from '#src/contracts/permissions.js';
+import { catchAsErr } from '#src/shared/application/catch-as-err.js';
 import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
-import { err, ok, type Result } from '#src/shared/domain/result.js';
+import { ok, type Result } from '#src/shared/domain/result.js';
 import { ensureCanTouch } from '../domain/authorization-policy.js';
 import {
   type InsufficientPrivilegeError,
@@ -49,14 +50,11 @@ export class CreateRoleUseCase {
       permissions: input.permissions,
       now: this.clock.now(),
     });
-    try {
-      return await this.uow.run(async () => {
+    return catchAsErr(RoleKeyTakenError, () =>
+      this.uow.run(async () => {
         await this.roles.save(role);
         return ok(toRoleView(role));
-      });
-    } catch (error) {
-      if (error instanceof RoleKeyTakenError) return err(error);
-      throw error;
-    }
+      }),
+    );
   }
 }
