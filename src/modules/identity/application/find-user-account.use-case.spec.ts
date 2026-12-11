@@ -57,4 +57,9 @@ describe('FindUserAccountUseCase', () => {
       false,
     );
   });
+
+  it('returns undefined for a malformed user id', async () => {
+    const { find } = setup();
+    expect(await find.execute({ userId: 'nobody' })).toBeUndefined();
+  });
 });

@@ -1,18 +1,14 @@
 import { RecordingAuditRecorder } from '#src/shared/application/audit.test-support.js';
 import { deviceFingerprint } from './ports.js';
 import {
-  clockAt,
   fakeAccessTokens,
   FakeAuthState,
   FakeOrgContexts,
   FakeSecondFactor,
   InMemoryMfaChallenges,
   InMemorySessionRepository,
-  NOW,
   ORG_CONTEXT,
-  passthroughUow,
-  sequentialRefreshTokens,
-  TTL,
+  sessionIssuer,
 } from './session.test-support.js';
 import { VerifyMfaChallengeUseCase } from './verify-mfa-challenge.use-case.js';
 
@@ -32,13 +28,7 @@ async function setup(amr: readonly string[] = ['pwd']) {
     challenges,
     authState,
     secondFactor,
-    sessions,
-    sequentialRefreshTokens(),
-    tokens.service,
-    orgs,
-    passthroughUow,
-    clockAt(NOW),
-    TTL,
+    sessionIssuer({ sessions, orgs, accessTokens: tokens.service }),
     audit,
   );
   const { challengeId } = await challenges.create({

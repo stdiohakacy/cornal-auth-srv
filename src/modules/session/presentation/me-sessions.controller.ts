@@ -25,7 +25,7 @@ import { ListSessionsUseCase } from '../application/list-sessions.use-case.js';
 import type { AccessClaims } from '../application/ports.js';
 import { RevokeAllSessionsUseCase } from '../application/revoke-all-sessions.use-case.js';
 import { RevokeSessionUseCase } from '../application/revoke-session.use-case.js';
-import type { SessionId } from '../domain/session.js';
+import { requireId } from '#src/shared/domain/id.js';
 import { AccessTokenGuard } from './access-token.guard.js';
 import { CurrentAuth } from './current-auth.decorator.js';
 
@@ -81,7 +81,7 @@ export class MeSessionsController {
     unwrap(
       await this.revokeSession.execute({
         userId: auth.sub,
-        sessionId: sessionId as SessionId,
+        sessionId: requireId<'Session'>(sessionId),
       }),
     );
   }

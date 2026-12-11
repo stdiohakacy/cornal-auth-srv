@@ -1,16 +1,13 @@
 import { deviceFingerprint } from './ports.js';
 import {
-  clockAt,
   fakeAccessTokens,
   FakeOrgContexts,
   FakeSecondFactor,
   InMemoryMfaChallenges,
   InMemorySessionRepository,
-  NOW,
-  passthroughUow,
-  sequentialRefreshTokens,
-  TTL,
+  sessionIssuer,
 } from './session.test-support.js';
+import { SecondFactorGate } from './second-factor-gate.js';
 import { StartAuthenticatedSessionUseCase } from './start-authenticated-session.use-case.js';
 
 function setup() {
@@ -19,15 +16,15 @@ function setup() {
   const secondFactor = new FakeSecondFactor();
   const challenges = new InMemoryMfaChallenges();
   const useCase = new StartAuthenticatedSessionUseCase(
-    sessions,
-    sequentialRefreshTokens(),
-    tokens.service,
-    new FakeOrgContexts(),
-    passthroughUow,
-    clockAt(NOW),
-    TTL,
-    secondFactor,
-    challenges,
+    new SecondFactorGate(
+      sessionIssuer({
+        sessions,
+        orgs: new FakeOrgContexts(),
+        accessTokens: tokens.service,
+      }),
+      secondFactor,
+      challenges,
+    ),
   );
   const start = () =>
     useCase.execute({

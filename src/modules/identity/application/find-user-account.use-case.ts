@@ -1,6 +1,7 @@
 import type { Clock } from '#src/shared/application/ports.js';
 import { Email } from '../domain/email.js';
 import type { User, UserId } from '../domain/user.js';
+import { findUserById } from './find-user-by-id.js';
 import { authStateOf } from './get-user-auth-state.use-case.js';
 import type { UserRepository } from './ports.js';
 
@@ -39,7 +40,7 @@ export class FindUserAccountUseCase {
   async #load(
     input: { email: string } | { userId: string },
   ): Promise<User | undefined> {
-    if ('userId' in input) return this.users.findById(input.userId as UserId); // id from our own tokens/rows
+    if ('userId' in input) return findUserById(this.users, input.userId);
     const email = Email.create(input.email);
     return email.ok ? this.users.findByEmail(email.value) : undefined;
   }

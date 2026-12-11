@@ -1,6 +1,6 @@
 import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
 import { ok } from '#src/shared/domain/result.js';
-import type { UserId } from '../domain/user.js';
+import { findUserById } from './find-user-by-id.js';
 import type {
   OneTimeTokenRepository,
   OrgInvitePayload,
@@ -28,7 +28,7 @@ export class ConsumeOrgInvitationUseCase {
   }): Promise<OrgInvitePayload | undefined> {
     const result = await this.uow.run(async () => {
       // ids come from a verified access token: trusted boundary
-      const user = await this.users.findById(input.userId as UserId);
+      const user = await findUserById(this.users, input.userId);
       if (!user || user.emailVerifiedAt === null) return ok(undefined);
       return ok(
         await this.tokens.consumeOrgInvite(

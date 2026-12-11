@@ -23,7 +23,7 @@ import {
 } from '#src/contracts/error-codes.js';
 import { ApiErrors } from '#src/shared/infrastructure/http/openapi/api-docs.js';
 import { ChangePasswordUseCase } from '../application/change-password.use-case.js';
-import type { UserId } from '../domain/user.js';
+import { requireId } from '#src/shared/domain/id.js';
 
 /** Signed-in password change (`api` role). Every session is signed out afterwards (worker). */
 @Controller('iam/me/password')
@@ -49,7 +49,7 @@ export class MePasswordController {
     unwrap(
       await this.changePassword.execute({
         ...body,
-        userId: auth.sub as UserId,
+        userId: requireId<'User'>(auth.sub),
       }),
     );
   }

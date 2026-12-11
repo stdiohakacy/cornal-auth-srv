@@ -172,7 +172,7 @@ describe('member management', () => {
   it('role id of another org → ROLE_NOT_FOUND; unknown member → MEMBER_NOT_FOUND', async () => {
     const w = world();
     w.reads.roles.push({
-      id: 'role-foreign',
+      id: r('role-foreign'),
       key: 'x',
       name: 'X',
       system: false,

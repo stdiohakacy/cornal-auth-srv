@@ -6,11 +6,11 @@ import type {
 import { InvariantViolation } from '#src/shared/domain/domain-error.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import { ensureCanTouch } from '../domain/authorization-policy.js';
+import { findOrganizationById } from './find-organization-by-id.js';
 import {
   type InsufficientPrivilegeError,
   RoleNotFoundError,
 } from '../domain/organization.errors.js';
-import type { OrganizationId } from '../domain/organization.js';
 import { actorPermissions } from './actor-permissions.js';
 import type {
   OrganizationReads,
@@ -67,7 +67,7 @@ export class UpdateRoleUseCase {
         await this.roles.save(role);
         if (permissionsChanged) {
           // orgId comes from the route and matched the token's org in PermissionsGuard
-          const org = await this.orgs.findById(input.orgId as OrganizationId);
+          const org = await findOrganizationById(this.orgs, input.orgId);
           if (!org)
             throw new InvariantViolation(
               `Organization ${input.orgId} of role ${role.id} is missing`,

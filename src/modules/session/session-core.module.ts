@@ -43,6 +43,8 @@ import {
   type UserAuthStateReader,
 } from './application/ports.js';
 import { RefreshSessionUseCase } from './application/refresh-session.use-case.js';
+import { SecondFactorGate } from './application/second-factor-gate.js';
+import { SessionIssuer } from './application/session-issuer.js';
 import { StartAuthenticatedSessionUseCase } from './application/start-authenticated-session.use-case.js';
 import { VerifyMfaChallengeUseCase } from './application/verify-mfa-challenge.use-case.js';
 import { RedisMfaChallengeStore } from './infrastructure/redis-mfa-challenge-store.js';
@@ -143,8 +145,7 @@ const SESSION_TTL = Symbol('SESSION_TTL');
       }),
     },
     provideClass(RedisMfaChallengeStore, [REDIS], MFA_CHALLENGES),
-    provideClass(LoginUseCase, [
-      CREDENTIALS_VERIFIER,
+    provideClass(SessionIssuer, [
       SESSION_REPOSITORY,
       REFRESH_TOKEN_FACTORY,
       ACCESS_TOKEN_SERVICE,
@@ -152,31 +153,19 @@ const SESSION_TTL = Symbol('SESSION_TTL');
       UNIT_OF_WORK,
       CLOCK,
       SESSION_TTL,
+    ]),
+    provideClass(SecondFactorGate, [
+      SessionIssuer,
       SECOND_FACTOR,
       MFA_CHALLENGES,
     ]),
-    provideClass(StartAuthenticatedSessionUseCase, [
-      SESSION_REPOSITORY,
-      REFRESH_TOKEN_FACTORY,
-      ACCESS_TOKEN_SERVICE,
-      ORG_CONTEXT_READER,
-      UNIT_OF_WORK,
-      CLOCK,
-      SESSION_TTL,
-      SECOND_FACTOR,
-      MFA_CHALLENGES,
-    ]),
+    provideClass(LoginUseCase, [CREDENTIALS_VERIFIER, SecondFactorGate]),
+    provideClass(StartAuthenticatedSessionUseCase, [SecondFactorGate]),
     provideClass(VerifyMfaChallengeUseCase, [
       MFA_CHALLENGES,
       USER_AUTH_STATE,
       SECOND_FACTOR,
-      SESSION_REPOSITORY,
-      REFRESH_TOKEN_FACTORY,
-      ACCESS_TOKEN_SERVICE,
-      ORG_CONTEXT_READER,
-      UNIT_OF_WORK,
-      CLOCK,
-      SESSION_TTL,
+      SessionIssuer,
       AUDIT_RECORDER,
     ]),
     provideClass(RefreshSessionUseCase, [

@@ -34,8 +34,8 @@ export const passthroughUow: UnitOfWork = {
   run: <T, E>(work: () => Promise<Result<T, E>>) => work(),
 };
 export const systemRoles: SystemRoleLookup = {
-  ownerRoleId: () => 'role-owner',
-  memberRoleId: () => 'role-member',
+  ownerRoleId: () => 'role-owner' as RoleId,
+  memberRoleId: () => 'role-member' as RoleId,
 };
 
 export class InMemoryRoles implements RoleRepository {
@@ -158,7 +158,7 @@ export class FakeReads implements OrganizationReads {
   /** Role catalog of the fake world: orgId null = system role. */
   readonly roles: (RoleView & { orgId: string | null })[] = [
     {
-      id: 'role-owner',
+      id: 'role-owner' as RoleId,
       key: 'owner',
       name: 'Owner',
       system: true,
@@ -166,7 +166,7 @@ export class FakeReads implements OrganizationReads {
       permissions: SYSTEM_ROLES.owner,
     },
     {
-      id: 'role-admin',
+      id: 'role-admin' as RoleId,
       key: 'admin',
       name: 'Admin',
       system: true,
@@ -174,7 +174,7 @@ export class FakeReads implements OrganizationReads {
       permissions: SYSTEM_ROLES.admin,
     },
     {
-      id: 'role-member',
+      id: 'role-member' as RoleId,
       key: 'member',
       name: 'Member',
       system: true,

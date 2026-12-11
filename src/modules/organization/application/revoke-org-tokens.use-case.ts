@@ -3,7 +3,7 @@ import type {
   UnitOfWork,
 } from '#src/shared/application/ports.js';
 import { ok } from '#src/shared/domain/result.js';
-import type { OrganizationId } from '../domain/organization.js';
+import { findOrganizationById } from './find-organization-by-id.js';
 import type { OrganizationRepository } from './ports.js';
 
 export type RevokeOrgTokensOutcome =
@@ -27,7 +27,7 @@ export class RevokeOrgTokensUseCase {
     const result = await this.uow.run<RevokeOrgTokensOutcome, never>(
       async () => {
         // an operator-supplied id, validated as a UUID by the CLI
-        const org = await this.orgs.findById(input.orgId as OrganizationId);
+        const org = await findOrganizationById(this.orgs, input.orgId);
         if (!org) return ok({ found: false });
         org.bumpAuthzEpoch();
         await this.orgs.save(org);

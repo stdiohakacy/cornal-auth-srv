@@ -1,5 +1,6 @@
 import { err, ok, type Result } from '#src/shared/domain/result.js';
-import type { Membership, MembershipId, RoleId } from '../domain/membership.js';
+import { parseId } from '#src/shared/domain/id.js';
+import type { Membership, RoleId } from '../domain/membership.js';
 import {
   LastOwnerError,
   MemberNotFoundError,
@@ -12,8 +13,9 @@ export async function findMemberInOrg(
   orgId: string,
   membershipId: string,
 ): Promise<Result<Membership, MemberNotFoundError>> {
-  // ids come from a schema-validated route param; ownership is checked right below
-  const member = await memberships.findById(membershipId as MembershipId);
+  // a malformed id reads as not found; ownership is checked right below
+  const id = parseId<'Membership'>(membershipId);
+  const member = id === undefined ? undefined : await memberships.findById(id);
   return member && member.orgId === orgId
     ? ok(member)
     : err(new MemberNotFoundError());
@@ -21,10 +23,9 @@ export async function findMemberInOrg(
 
 export function isActiveOwner(
   member: Membership,
-  ownerRoleId: string,
+  ownerRoleId: RoleId,
 ): boolean {
-  // the owner role id comes from the catalog sync
-  return member.isActive && member.roles.has(ownerRoleId as RoleId);
+  return member.isActive && member.roles.has(ownerRoleId);
 }
 
 /** Call before an active owner stops being one: an org never drops to zero active owners. */

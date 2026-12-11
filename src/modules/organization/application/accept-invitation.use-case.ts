@@ -1,11 +1,11 @@
 import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
-import { Membership, type RoleId } from '../domain/membership.js';
+import { Membership } from '../domain/membership.js';
+import { findOrganizationById } from './find-organization-by-id.js';
 import {
   AlreadyMemberError,
   InvitationInvalidError,
 } from '../domain/organization.errors.js';
-import type { OrganizationId } from '../domain/organization.js';
 import type {
   InvitationGateway,
   MembershipRepository,
@@ -42,17 +42,15 @@ export class AcceptInvitationUseCase {
         if (!grant) return err(new InvitationInvalidError());
         if (await this.memberships.findByOrgAndUser(grant.orgId, input.userId))
           return err(new AlreadyMemberError());
-        // orgId was written by our own InviteMember use case
-        const org = await this.orgs.findById(grant.orgId as OrganizationId);
+        const org = await findOrganizationById(this.orgs, grant.orgId);
         if (!org || org.snapshot.status !== 'active')
           return err(new InvitationInvalidError());
 
         const kept = (
           await this.reads.rolesByIds(grant.orgId, grant.roleIds)
         ).map((role) => role.id);
-        const roleIds = (
-          kept.length > 0 ? kept : [this.systemRoles.memberRoleId()]
-        ) as RoleId[];
+        const roleIds =
+          kept.length > 0 ? kept : [this.systemRoles.memberRoleId()];
         const membership = Membership.createMember({
           orgId: grant.orgId,
           userId: input.userId,

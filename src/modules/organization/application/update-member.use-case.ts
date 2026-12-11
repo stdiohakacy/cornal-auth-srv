@@ -36,6 +36,12 @@ type MemberChange = {
   readonly status?: TargetStatus;
 };
 
+/** Permission sets a change touches, plus the requested role ids once validated. */
+type TouchedPermissions = {
+  readonly permissions: (readonly string[])[];
+  readonly roleIds: readonly RoleId[] | undefined;
+};
+
 /** Each transition reports whether it changed anything. */
 const STATUS_TRANSITIONS: Record<
   TargetStatus,
@@ -92,7 +98,8 @@ export class UpdateMemberUseCase {
         change,
       );
       if (!touched.ok) return touched;
-      const allowed = ensureCanTouch(actor.value, ...touched.value);
+      const { permissions, roleIds } = touched.value;
+      const allowed = ensureCanTouch(actor.value, ...permissions);
       if (!allowed.ok) return allowed;
 
       if (this.dropsOwner(member, change)) {
@@ -100,7 +107,7 @@ export class UpdateMemberUseCase {
         if (!ownersRemain.ok) return ownersRemain;
       }
 
-      if (applyChange(member, change)) {
+      if (applyChange(member, roleIds, change.status)) {
         await this.memberships.save(member);
         await this.revocations.issue({
           kind: 'membership',
@@ -115,27 +122,32 @@ export class UpdateMemberUseCase {
 
   /**
    * Permission sets the change grants or takes away: roles added, roles removed, and on a status
-   * change every role the member holds.
+   * change every role the member holds. Also returns the requested role ids once validated
+   * against this org's roles (undefined when roles are not part of the change).
    */
   private async permissionsTouched(
     orgId: string,
     member: Membership,
     change: MemberChange,
-  ): Promise<Result<(readonly string[])[], RoleNotFoundError>> {
+  ): Promise<Result<TouchedPermissions, RoleNotFoundError>> {
     const current = await this.reads.rolesByIds(orgId, member.roles.items);
-    const touched: (readonly string[])[] = [];
+    const permissions: (readonly string[])[] = [];
+    let roleIds: readonly RoleId[] | undefined;
 
     const wanted = change.roleIds;
     if (wanted) {
       const next = await this.reads.rolesByIds(orgId, wanted);
       if (next.length !== wanted.length) return err(new RoleNotFoundError());
-      const added = next.filter((role) => !member.roles.has(role.id as RoleId));
+      roleIds = next.map((role) => role.id);
+      const added = next.filter((role) => !member.roles.has(role.id));
       const removed = current.filter((role) => !wanted.includes(role.id));
-      touched.push(...[...added, ...removed].map((role) => role.permissions));
+      permissions.push(
+        ...[...added, ...removed].map((role) => role.permissions),
+      );
     }
     if (change.status !== undefined && change.status !== member.status)
-      touched.push(...current.map((role) => role.permissions));
-    return ok(touched);
+      permissions.push(...current.map((role) => role.permissions));
+    return ok({ permissions, roleIds });
   }
 
   private dropsOwner(member: Membership, change: MemberChange): boolean {
@@ -148,13 +160,12 @@ export class UpdateMemberUseCase {
 }
 
 /** Applies the change to the aggregate; true when anything actually changed. */
-function applyChange(member: Membership, change: MemberChange): boolean {
-  // role ids were validated against this org's roles in permissionsTouched
-  const rolesChanged = change.roleIds
-    ? member.replaceRoles(change.roleIds as RoleId[])
-    : false;
-  const statusChanged = change.status
-    ? STATUS_TRANSITIONS[change.status](member)
-    : false;
+function applyChange(
+  member: Membership,
+  roleIds: readonly RoleId[] | undefined,
+  status: TargetStatus | undefined,
+): boolean {
+  const rolesChanged = roleIds ? member.replaceRoles(roleIds) : false;
+  const statusChanged = status ? STATUS_TRANSITIONS[status](member) : false;
   return rolesChanged || statusChanged;
 }

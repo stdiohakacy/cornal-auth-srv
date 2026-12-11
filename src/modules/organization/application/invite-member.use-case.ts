@@ -2,11 +2,11 @@ import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
 import { ensureCanTouch } from '../domain/authorization-policy.js';
 import { Invitation } from '../domain/invitation.js';
+import { findOrganizationById } from './find-organization-by-id.js';
 import {
   InsufficientPrivilegeError,
   RoleNotFoundError,
 } from '../domain/organization.errors.js';
-import type { OrganizationId } from '../domain/organization.js';
 import { actorPermissions } from './actor-permissions.js';
 import type {
   InvitationRepository,
@@ -50,7 +50,7 @@ export class InviteMemberUseCase {
     );
     if (!allowed.ok) return allowed;
     // orgId comes from the route and matched the token's org in PermissionsGuard
-    const org = await this.orgs.findById(input.orgId as OrganizationId);
+    const org = await findOrganizationById(this.orgs, input.orgId);
     if (!org) return err(new InsufficientPrivilegeError());
 
     const invitation = Invitation.create({
