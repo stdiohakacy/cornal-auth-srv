@@ -10,6 +10,7 @@ Sources: `../CORNAL_AUTH_ARCHITECTURE_PLAYBOOK.md`, `../CORNAL_AUTH_SYSTEM_DESIG
 
 ## Layers
 - domain/: pure TS. Imports only src/shared/domain/* and src/contracts/error-codes.ts. NO @nestjs, typeorm, node:async_hooks, process.env.
+  - Exception: src/contracts/permissions.ts (the permission catalog, pure `as const` data) may be imported by domain (e.g. `Permission` in role.ts). Enforced by `.oxlintrc.json`.
 - application/: use cases + ports. NO @nestjs/*, NO typeorm. Wired in <m>-core.module.ts with `provideClass(Cls, [TOKEN, from(APP_CONFIG, c => c.X), fixed(v)], PORT?)` (shared/infrastructure/di) + Symbol tokens; hand-written useFactory only for adapters built from object literals.
 - infrastructure/: TypeORM records, mappers, repositories, crypto/jose/Redis adapters. Only layer that touches I/O.
 - presentation/: controllers/guards. Call use cases only; never repositories or aggregates.

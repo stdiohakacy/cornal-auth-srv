@@ -1,6 +1,14 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "import", "vitest", "oxc", "eslint", "unicorn"],
+  "plugins": [
+    "typescript",
+    "import",
+    "vitest",
+    "oxc",
+    "eslint",
+    "unicorn",
+    "node"
+  ],
   "env": {
     "node": true
   },
@@ -10,21 +18,425 @@
     "typescript/no-floating-promises": "error",
     "typescript/only-throw-error": "error",
     "typescript/return-await": ["error", "in-try-catch"],
-    "import/no-cycle": "error"
+    "import/no-cycle": "error",
+    "import/no-commonjs": "error",
+    "unicorn/prefer-module": "error",
+    "unicorn/prefer-node-protocol": "error",
+    "oxc/no-barrel-file": "error",
+    "typescript/no-namespace": "error",
+    "eslint/no-console": "error",
+    "node/no-process-env": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "@nestjs/common",
+            "importNames": ["forwardRef"],
+            "message": "Never forwardRef: fix the module graph."
+          }
+        ],
+        "patterns": [
+          {
+            "group": [
+              "uuid",
+              "lodash",
+              "lodash/*",
+              "moment",
+              "dotenv",
+              "bcrypt",
+              "bcryptjs",
+              "passport",
+              "passport-*",
+              "@nestjs/passport",
+              "jsonwebtoken",
+              "cls-hooked",
+              "class-validator",
+              "@nestjs/cqrs"
+            ],
+            "message": "Forbidden dependency (see .claude/rules/architecture.md \u203a Dependencies)."
+          },
+          {
+            "group": ["../../*"],
+            "message": "Imports reaching ../../ or further use #src/..."
+          }
+        ]
+      }
+    ]
   },
   "overrides": [
     {
-      "files": ["src/**/domain/**", "src/**/application/**"],
+      "files": ["src/**/domain/**"],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
+            "paths": [
+              {
+                "name": "@nestjs/common",
+                "importNames": ["forwardRef"],
+                "message": "Never forwardRef: fix the module graph."
+              }
+            ],
             "patterns": [
               {
-                "group": ["@nestjs/*", "typeorm", "**/infrastructure/**"],
-                "message": "Domain/application must stay framework-free."
+                "group": [
+                  "uuid",
+                  "lodash",
+                  "lodash/*",
+                  "moment",
+                  "dotenv",
+                  "bcrypt",
+                  "bcryptjs",
+                  "passport",
+                  "passport-*",
+                  "@nestjs/passport",
+                  "jsonwebtoken",
+                  "cls-hooked",
+                  "class-validator",
+                  "@nestjs/cqrs"
+                ],
+                "message": "Forbidden dependency (see .claude/rules/architecture.md \u203a Dependencies)."
+              },
+              {
+                "group": ["../../*"],
+                "message": "Imports reaching ../../ or further use #src/..."
+              },
+              {
+                "group": [
+                  "@nestjs/*",
+                  "typeorm",
+                  "pg",
+                  "ioredis",
+                  "jose",
+                  "node:async_hooks"
+                ],
+                "message": "Domain is pure TS."
+              },
+              {
+                "group": [
+                  "../application/*",
+                  "../infrastructure/*",
+                  "../presentation/*",
+                  "#src/shared/application/*",
+                  "#src/shared/infrastructure/*",
+                  "#src/modules/*",
+                  "#src/contracts/*",
+                  "!#src/contracts/error-codes.js",
+                  "!#src/contracts/permissions.js"
+                ],
+                "message": "Domain imports only shared/domain and contracts/error-codes (+ permissions catalog)."
               }
             ]
+          }
+        ],
+        "typescript/consistent-type-assertions": [
+          "error",
+          {
+            "assertionStyle": "never"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/**/application/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@nestjs/common",
+                "importNames": ["forwardRef"],
+                "message": "Never forwardRef: fix the module graph."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "uuid",
+                  "lodash",
+                  "lodash/*",
+                  "moment",
+                  "dotenv",
+                  "bcrypt",
+                  "bcryptjs",
+                  "passport",
+                  "passport-*",
+                  "@nestjs/passport",
+                  "jsonwebtoken",
+                  "cls-hooked",
+                  "class-validator",
+                  "@nestjs/cqrs"
+                ],
+                "message": "Forbidden dependency (see .claude/rules/architecture.md \u203a Dependencies)."
+              },
+              {
+                "group": ["../../*"],
+                "message": "Imports reaching ../../ or further use #src/..."
+              },
+              {
+                "group": [
+                  "@nestjs/*",
+                  "typeorm",
+                  "**/infrastructure/**",
+                  "**/presentation/**"
+                ],
+                "message": "Application must stay framework-free and never import presentation."
+              }
+            ]
+          }
+        ],
+        "typescript/consistent-type-assertions": [
+          "error",
+          {
+            "assertionStyle": "never"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/modules/*/presentation/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@nestjs/common",
+                "importNames": ["forwardRef"],
+                "message": "Never forwardRef: fix the module graph."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "uuid",
+                  "lodash",
+                  "lodash/*",
+                  "moment",
+                  "dotenv",
+                  "bcrypt",
+                  "bcryptjs",
+                  "passport",
+                  "passport-*",
+                  "@nestjs/passport",
+                  "jsonwebtoken",
+                  "cls-hooked",
+                  "class-validator",
+                  "@nestjs/cqrs"
+                ],
+                "message": "Forbidden dependency (see .claude/rules/architecture.md \u203a Dependencies)."
+              },
+              {
+                "group": ["../../*"],
+                "message": "Imports reaching ../../ or further use #src/..."
+              },
+              {
+                "group": [
+                  "../infrastructure/*",
+                  "#src/modules/*/infrastructure/*"
+                ],
+                "message": "Presentation calls use cases only, never module infrastructure."
+              },
+              {
+                "group": [
+                  "../domain/*",
+                  "!../domain/*.errors.js",
+                  "!../domain/*-policy.js"
+                ],
+                "message": "Presentation never touches aggregates (errors and policy constants are fine)."
+              }
+            ]
+          }
+        ],
+        "typescript/consistent-type-assertions": [
+          "error",
+          {
+            "assertionStyle": "never"
+          }
+        ]
+      }
+    },
+    // Exception: JwksController serves only the public half of KEY_RING (no secrets, no state
+    // change), so it reads the key ring directly instead of going through a use case.
+    {
+      "files": ["src/modules/session/presentation/jwks.controller.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@nestjs/common",
+                "importNames": ["forwardRef"],
+                "message": "Never forwardRef: fix the module graph."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "uuid",
+                  "lodash",
+                  "lodash/*",
+                  "moment",
+                  "dotenv",
+                  "bcrypt",
+                  "bcryptjs",
+                  "passport",
+                  "passport-*",
+                  "@nestjs/passport",
+                  "jsonwebtoken",
+                  "cls-hooked",
+                  "class-validator",
+                  "@nestjs/cqrs"
+                ],
+                "message": "Forbidden dependency (see .claude/rules/architecture.md \u203a Dependencies)."
+              },
+              {
+                "group": ["../../*"],
+                "message": "Imports reaching ../../ or further use #src/..."
+              },
+              {
+                "group": [
+                  "../domain/*",
+                  "!../domain/*.errors.js",
+                  "!../domain/*-policy.js"
+                ],
+                "message": "Presentation never touches aggregates (errors and policy constants are fine)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/sdk/**", "src/agent/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@nestjs/common",
+                "importNames": ["forwardRef"],
+                "message": "Never forwardRef: fix the module graph."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "uuid",
+                  "lodash",
+                  "lodash/*",
+                  "moment",
+                  "dotenv",
+                  "bcrypt",
+                  "bcryptjs",
+                  "passport",
+                  "passport-*",
+                  "@nestjs/passport",
+                  "jsonwebtoken",
+                  "cls-hooked",
+                  "class-validator",
+                  "@nestjs/cqrs"
+                ],
+                "message": "Forbidden dependency (see .claude/rules/architecture.md \u203a Dependencies)."
+              },
+              {
+                "group": ["../../*"],
+                "message": "Imports reaching ../../ or further use #src/..."
+              },
+              {
+                "group": ["@nestjs/*", "typeorm", "pg"],
+                "message": "sdk/agent stay Nest- and DB-free."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/shared/domain/id.ts",
+        "src/shared/domain/defined-props.ts"
+      ],
+      "rules": {
+        "typescript/consistent-type-assertions": "off"
+      }
+    },
+    {
+      "files": [
+        "src/main.ts",
+        "src/agent/main.ts",
+        "src/agent/agent-config.ts",
+        "src/config/**",
+        "src/database/migrate.ts",
+        "src/ops/revoke.ts",
+        "src/openapi/export-openapi.ts"
+      ],
+      "rules": {
+        "node/no-process-env": "off"
+      }
+    },
+    {
+      "files": [
+        "**/*.spec.ts",
+        "**/*-spec.ts",
+        "**/*.test-support.ts",
+        "test/**"
+      ],
+      "rules": {
+        "typescript/consistent-type-assertions": "off",
+        "node/no-process-env": "off",
+        "eslint/no-console": "off",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@nestjs/common",
+                "importNames": ["forwardRef"],
+                "message": "Never forwardRef: fix the module graph."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "uuid",
+                  "lodash",
+                  "lodash/*",
+                  "moment",
+                  "dotenv",
+                  "bcrypt",
+                  "bcryptjs",
+                  "passport",
+                  "passport-*",
+                  "@nestjs/passport",
+                  "jsonwebtoken",
+                  "cls-hooked",
+                  "class-validator",
+                  "@nestjs/cqrs"
+                ],
+                "message": "Forbidden dependency (see .claude/rules/architecture.md \u203a Dependencies)."
+              },
+              {
+                "group": ["../../*"],
+                "message": "Imports reaching ../../ or further use #src/..."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/**/*.spec.ts"],
+      "rules": {
+        "vitest/no-restricted-vi-methods": [
+          "error",
+          {
+            "mock": "Unit tests use fakes, not vi.mock.",
+            "doMock": "Unit tests use fakes, not vi.mock."
           }
         ]
       }
