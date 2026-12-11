@@ -1,6 +1,6 @@
 import type { Clock, UnitOfWork } from '#src/shared/application/ports.js';
+import { parseId } from '#src/shared/domain/id.js';
 import { err, ok, type Result } from '#src/shared/domain/result.js';
-import type { FederatedIdentityId } from '../domain/federated-identity.js';
 import {
   IdentityNotFoundError,
   LastLoginMethodError,
@@ -22,10 +22,10 @@ export class UnlinkIdentityUseCase {
   }): Promise<Result<void, IdentityNotFoundError | LastLoginMethodError>> {
     return this.uow.run<void, IdentityNotFoundError | LastLoginMethodError>(
       async () => {
-        // route param validated as uuid; an id of ours or nothing
-        const identity = await this.identities.findById(
-          input.identityId as FederatedIdentityId,
-        );
+        // a malformed id reads as not found, like another user's identity
+        const id = parseId<'FederatedIdentity'>(input.identityId);
+        const identity =
+          id === undefined ? undefined : await this.identities.findById(id);
         if (!identity || identity.userId !== input.userId)
           return err(new IdentityNotFoundError());
         const [account, all] = await Promise.all([

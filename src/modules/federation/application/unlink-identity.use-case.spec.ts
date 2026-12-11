@@ -73,4 +73,15 @@ describe('UnlinkIdentityUseCase', () => {
 
     expect(!result.ok && result.error).toBeInstanceOf(IdentityNotFoundError);
   });
+
+  it('a malformed identity id → IdentityNotFound', async () => {
+    const { user, useCase } = await setup(true);
+
+    const result = await useCase.execute({
+      userId: user.userId,
+      identityId: 'not-a-uuid',
+    });
+
+    expect(!result.ok && result.error).toBeInstanceOf(IdentityNotFoundError);
+  });
 });
